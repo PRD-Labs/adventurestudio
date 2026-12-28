@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+*.d81
+*.d64
+*.crt
+*.ARC
+*_files.zip

@@ -1,0 +1,16 @@
+; the tavern overlay (file TAV), assembled on its own with the engine's symbols (see
+; build.engine_files).  It runs in the wall set's room, which op_tavern loads again after it.
+        * = $b200
+        jmp tavern              ; $b200
+        jmp graveyard           ; $b203
+        jmp bury                ; $b206
+        jmp ovsave              ; $b209
+        jmp ovload              ; $b20c
+        jmp ovtitle             ; $b20f
+        jmp ovcont              ; $b212
+        .include "tavern.s"
+        .include "tavern2.s"
+        .include "grave.s"
+        .include "saveload.s"
+tav_end:
+        .assert tav_end <= $c700, "the tavern is too big (the gravestones' words are at $c700)"

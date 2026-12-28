@@ -1,0 +1,286 @@
+; ============================================================================
+;  The REU start (file REU): the same game, with a RAM Expansion Unit (1700, 1764, 1750 or
+;  bigger) as a cache for its files.  The first time a file is needed it comes from the drive
+;  and a copy goes into the REU; every time after, it comes from the REU at once.
+;  Only the game's own files are kept - their names are in the directory this program puts at
+;  the start of the REU; the files the game writes (saved games, the tavern, the graveyard)
+;  always go to and from the drive.  At most 128K of the REU is used, so any REU will do.
+;  Without an REU this program just starts the game from the drive, as GAME does.
+;  The resident loader lives where the game never goes: $0118-$017f (the stack page's unused
+;  bottom), $0200-$0258 (the BASIC input buffer) and $02a7-$02ff; a directory entry is fetched
+;  to $0100.  The engine's loadfile JMP is pointed at it, as the EasyFlash cartridge does.
+;  Set by the studio: FNAME FNLEN LDF LDFDISK START (the engine), DIRN (the files) and the
+;  directory, after rdir.
+; ============================================================================
+REUC    = $df00                 ; +1 command, +2/3 C64 address, +4/5/6 REU address, +7/8 length
+STASH   = $90                   ; C64 -> REU, at once
+FETCH   = $91                   ; REU -> C64, at once
+EBUF    = $0100                 ; a directory entry, fetched
+ldst    = $03f2                 ; 2  where the file goes
+ent     = $03f4                 ; 2  the entry's place in the REU
+rfree   = $03f6                 ; 3  the REU's first free byte
+DIRLEN  = 24                    ; name[16] cached[1] REU address[3] length[2] -[2]
+CHROUT  = $ffd2
+
+; ---- the BASIC line and the start ----------------------------------------------------
+        .org $0801
+        .word nl, 10
+        .byte $9e
+        .text "2061"
+        .byte 0
+nl:     .word 0
+boot:   lda #<t_hello           ; ($080d)
+        ldy #>t_hello
+        jsr prt
+        lda #$a5                ; an REU? a byte there and back
+        sta probe
+        lda #STASH
+        jsr probeio
+        lda #$5a
+        sta probe
+        lda #FETCH
+        jsr probeio
+        lda probe
+        cmp #$a5
+        beq @reu
+        lda #<t_noreu
+        ldy #>t_noreu
+        jsr prt
+        lda #0
+        beq last
+@reu:   lda #<t_reu
+        ldy #>t_reu
+        jsr prt
+        ldx #0                  ; the resident loader into place
+@p1:    lda IMG1,x
+        sta $0200,x
+        inx
+        cpx #IMG1N
+        bne @p1
+        ldx #0
+@p2:    lda IMG2,x
+        sta $02a7,x
+        inx
+        cpx #IMG2N
+        bne @p2
+        ldx #0
+@p3:    lda IMG3,x
+        sta $0118,x
+        inx
+        cpx #IMG3N
+        bne @p3
+        lda #<RDIR              ; the directory -> the start of the REU
+        sta REUC+2
+        lda #>RDIR
+        sta REUC+3
+        lda #0
+        sta REUC+4
+        sta REUC+5
+        sta REUC+6
+        sta rfree+2
+        lda #<((DIRN+1)*DIRLEN)
+        sta REUC+7
+        sta rfree
+        lda #>((DIRN+1)*DIRLEN)
+        sta REUC+8
+        sta rfree+1
+        lda #STASH
+        sta REUC+1
+        lda #1
+last:   pha                     ; the last steps from $c000: GAME goes over this program
+        ldx #LASTN-1
+@l:     lda LASTIMG,x
+        sta $c000,x
+        dex
+        bpl @l
+        pla
+        sta useit
+        jmp lastgo
+
+probeio:
+        ldx #<probe
+        stx REUC+2
+        ldx #>probe
+        stx REUC+3
+        ldx #0
+        stx REUC+4
+        stx REUC+5
+        stx REUC+6
+        stx REUC+8
+        inx
+        stx REUC+7
+        sta REUC+1
+        rts
+
+prt:    sta $fb
+        sty $fc
+        ldy #0
+@c:     lda ($fb),y
+        beq @e
+        jsr CHROUT
+        iny
+        bne @c
+@e:     rts
+
+probe:  .byte 0
+t_hello: .byte 147
+        .text "STARTING WITH AN REU..."
+        .byte 13, 0
+t_reu:  .text "REU FOUND: FILES ARE KEPT IN IT."
+        .byte 13, 0
+t_noreu: .text "NO REU FOUND: THE GAME RUNS FROM THE DRIVE."
+        .byte 13, 0
+
+boot_end:
+
+; ---- the last steps, run at $c000: GAME from the drive, the loader set, and go --------
+        .org $c000
+lastgo: lda #1
+        ldx $ba
+        ldy #1                  ; (GAME's own address: $0801)
+        jsr $ffba
+        lda #4
+        ldx #<gname
+        ldy #>gname
+        jsr $ffbd
+        lda #0
+        jsr $ffd5
+        lda useit
+        beq @go
+        lda #<reuload
+        sta LDF+1
+        lda #>reuload
+        sta LDF+2
+@go:    jmp START
+gname:  .text "GAME"
+useit:  .byte 0
+last_end:
+
+; ---- the resident loader (assembled where it runs; the boot copies it there) ------------
+        .org $0200
+; load the file fname/fnlen to A/X, as the engine's loadfile -> C clear (set: an error)
+reuload:
+        sta ldst
+        stx ldst+1
+        lda #0
+        sta ent
+        sta ent+1
+@nx:    jsr getent
+        lda EBUF
+        beq fill                ; the end: not one of the game's files - the drive
+        ldy #0
+@c:     cpy FNLEN
+        beq @e
+        lda EBUF,y
+        cmp FNAME,y
+        bne @no
+        iny
+        cpy #16
+        bne @c
+@e:     cpy #16
+        beq @hit
+        lda EBUF,y
+        beq @hit
+@no:    lda ent
+        clc
+        adc #DIRLEN
+        sta ent
+        bcc @nx
+        inc ent+1
+        bne @nx
+@hit:   lda EBUF+16
+        beq fill                ; not in the REU yet: from the drive, and keep it
+        ldx #FETCH
+        jsr xfer
+        clc
+        rts
+part1_end:
+        .assert part1_end <= $0259, "the REU loader's first part is too big"
+
+        .org $02a7
+; from the drive; then, if it's one of the game's files and there's room, into the REU
+fill:   lda ldst
+        ldx ldst+1
+        jsr LDFDISK             ; -> X/Y its end
+        bcs @r
+        lda EBUF
+        beq @ok                 ; (not one of the game's files)
+        txa
+        sec
+        sbc ldst
+        sta EBUF+20
+        tya
+        sbc ldst+1
+        sta EBUF+21
+        ldx #2
+@a:     lda rfree,x
+        sta EBUF+17,x
+        dex
+        bpl @a
+        clc
+        lda rfree
+        adc EBUF+20
+        sta rfree
+        lda rfree+1
+        adc EBUF+21
+        sta rfree+1
+        bcc @b
+        inc rfree+2
+@b:     lda rfree+2
+        cmp #2                  ; past 128K: it stays on the drive
+        bcc keep
+@ok:    clc
+@r:     rts
+part2_end:
+        .assert part2_end <= $0300, "the REU loader's second part is too big"
+
+        .org $0118
+; X = the command, for the file at ldst and the REU address / length in the entry
+xfer:   lda ldst
+        sta REUC+2
+        lda ldst+1
+        sta REUC+3
+        ldy #4
+@r:     lda EBUF+17,y
+        sta REUC+4,y
+        dey
+        bpl @r
+        txa
+cmd:    php                     ; A = the command, done with the KERNAL out of the way
+        sei                     ; (a file under it, at $e000-, is read from the RAM)
+        ldy $01
+        pha
+        lda #$35
+        sta $01
+        pla
+        sta REUC+1
+        sty $01
+        plp
+        rts
+keep:   inc EBUF+16             ; the file, and its entry, into the REU
+        ldx #STASH
+        jsr xfer
+        jsr setent
+        lda #STASH
+        jsr cmd
+        clc
+        rts
+getent: jsr setent              ; the directory entry at ent -> EBUF
+        lda #FETCH
+        bne cmd
+setent: lda #<EBUF
+        sta REUC+2
+        lda #>EBUF
+        sta REUC+3
+        lda ent
+        sta REUC+4
+        lda ent+1
+        sta REUC+5
+        lda #0
+        sta REUC+6
+        sta REUC+8
+        lda #DIRLEN
+        sta REUC+7
+        rts
+part3_end:
+        .assert part3_end <= $0180, "the REU loader's third part is too big"

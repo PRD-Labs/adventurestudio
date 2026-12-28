@@ -1,0 +1,550 @@
+; ============================================================================
+;  the tavern (an overlay: files TAV1 at OVL and TAV2 at OVLB, loaded when a script says
+;  "tavern NAME").  New characters are rolled up here, and characters join and leave the party.
+;  A character who leaves is saved to the drive as  T<tavern><0-9>  with everything they have,
+;  and the descriptions of their items, spells and kinds of magic - so a tavern of the same
+;  name in another adventure can take them in: what that adventure hasn't got is added to it.
+; ============================================================================
+; Work room while the tavern is open: the wall set's ($A000-, loaded again on leaving).
+XBUF    = $a000                 ; a character's file
+imap    = $b000                 ; 64: item numbers, theirs -> ours (export: wanted)
+smap    = $b040                 ; 41: spells
+kmap    = $b070                 ; 4: kinds of magic
+here    = $b080                 ; 10: who is in each place (0 nobody)
+hinfo   = $b090                 ; 10 x 12: their name, class, level
+tv_i    = $b120
+tv_j    = $b121
+tv_k    = $b122
+tv_n    = $b123
+tv_ch   = $b124
+tv_ptr  = $b125                 ; 2
+tv_t    = $b129                 ; 4
+tv_slot = $b12d
+nbuf    = $b130                 ; 10: a new character's name
+tvzp    = $fb                   ; 2 (zero page; free): the file
+tv_cnt  = $fd                   ; 2: where a count goes
+
+; the character's file:  "AC" 2, flags, adventure 4, char 32, purse 6, notes 6, pack 8, uses 8, load 4, fed 1,
+; mem 16, ready 2, book 5, hunger 1, id 2, afflictions 1, then the kinds of magic (n; n x (number, name 12, slots 12),
+; the spells
+; (n; n x (number, record 24)) and the items (n; n x (number, record 24))
+XF_FLAGS= 3                     ; bit 0: may go to another adventure (left in a transfer tavern)
+XF_ADV  = 4                     ; 4: the adventure they were left in
+XF_CHAR = 8
+XF_PACK = 52
+XF_MEMO = 73
+XF_BOOKO= 91
+XF_UID  = 97                    ; 2: the character's random bytes
+XF_KINDS= 100
+
+tavern:
+        jsr scan
+@draw:  jsr tvdraw
+@key:   jsr getkey
+        cmp #'R'
+        beq @roll
+        cmp #'J'
+        beq @join
+        cmp #'L'
+        beq @leave
+        cmp #'X'
+        bne @key
+        jmp cleartext
+@roll:  lda S_NPC
+        cmp #6
+        bcs @full
+        jsr rollup
+        jmp @draw
+@full:  jsr menumsgi
+        .word txt_pfull
+        jmp @draw
+@join:  lda S_NPC
+        cmp #6
+        bcs @full
+        lda #<txt_wjoin
+        ldx #>txt_wjoin
+        jsr tvask
+        sec
+        sbc #'A'
+        cmp #10
+        bcs @draw
+        tax
+        lda here,x
+        cmp #1                  ; (2: someone who can't come in here)
+        bne @draw
+        stx tv_slot
+        jsr tvfname
+        jsr ldat
+        .word XBUF
+        bcs @draw
+        jsr import
+        bcs @draw
+        ldx tv_slot             ; they have left the tavern
+        jsr tvfname
+        jsr scratch
+        jsr partynew
+        jsr scan
+        jmp @draw
+@leave: lda S_NPC
+        cmp #2
+        bcc @draw               ; (somebody has to stay)
+        lda #<txt_wleave
+        ldx #>txt_wleave
+        jsr tvask
+        sec
+        sbc #'1'
+        cmp S_NPC
+        bcs @draw
+        sta tv_ch
+        ldx #0                  ; a free place in the tavern?
+@f:     lda here,x
+        beq @free
+        inx
+        cpx #10
+        bne @f
+        jsr menumsgi
+        .word txt_tfull
+        jmp @draw
+@free:  stx tv_k
+        ldx tv_ch
+        jsr export              ; -> tvzp: the end
+        ldx tv_k
+        jsr tvfname
+        lda #<XBUF
+        sta p1
+        lda #>XBUF
+        sta p1+1
+        ldx tvzp
+        ldy tvzp+1
+        jsr savefile
+        lda #1                  ; the saved games have something to check
+        jsr dirtyset
+        ldx tv_ch
+        jsr partyout
+        jsr scan
+        jmp @draw
+
+; fname = T + the tavern's name + place X
+tvfname:
+        txa
+        ora #$30
+        pha
+        lda #'T'
+        sta fname
+        ldx #0
+@c:     lda TVNAME+1,x
+        sta fname+1,x
+        inx
+        cpx TVNAME
+        bne @c
+        pla
+        sta fname+1,x
+        inx
+        inx
+        stx fnlen
+        rts
+
+; who is here: each place's file looked for
+scan:   lda #0
+        sta tv_k
+@l:     ldx tv_k
+        lda #0
+        sta here,x
+        jsr tvfname
+        jsr ldat
+        .word XBUF
+        bcs @n
+        lda XBUF
+        cmp #'A'
+        bne @n
+        lda XBUF+1
+        cmp #'C'
+        bne @n
+        ldx tv_k
+        inc here,x              ; the place is taken ...
+        ldy #3                  ; ... by someone of this adventure?
+@id:    lda XBUF+XF_ADV,y
+        cmp S_ADVID,y
+        bne @far
+        dey
+        bpl @id
+        bmi @ok
+@far:   lda TVTYPE              ; from another: only through an inbound transfer tavern,
+        cmp #2                  ; and only if they were left in a transfer tavern
+        bne @hide
+        lda XBUF+XF_FLAGS
+        and #1
+        bne @ok
+@hide:  inc here,x              ; (2: hidden)
+        bne @n
+@ok:    ldx tv_k
+        lda tv_k                ; name, class, level
+        asl a
+        asl a
+        sta tv_t
+        asl a
+        adc tv_t
+        tax
+        ldy #0
+@c:     lda XBUF+XF_CHAR,y
+        sta hinfo,x
+        inx
+        iny
+        cpy #12
+        bne @c
+@n:     inc tv_k
+        lda tv_k
+        cmp #10
+        bne @l
+        rts
+
+; ---- the party's arrays: what a character has, wherever it is kept ----------------
+; arr_tab: base, size of each
+arr_n   = 14
+arr_lo: .byte <S_CHARS, <S_PURSE, <S_NOTES, <S_PACK, <S_USES, <S_LOAD, <S_FED, <S_MEM, <S_RDY, <S_BOOK, <S_HUNGER
+        .byte <S_UIDLO, <S_UIDHI, <S_AFFL
+arr_hi: .byte >S_CHARS, >S_PURSE, >S_NOTES, >S_PACK, >S_USES, >S_LOAD, >S_FED, >S_MEM, >S_RDY, >S_BOOK, >S_HUNGER
+        .byte >S_UIDLO, >S_UIDHI, >S_AFFL
+arr_sz: .byte 32, 6, 6, 8, 8, 4, 1, 16, 2, 5, 1, 1, 1, 1
+
+; p2 = array tv_j's entry for character X
+arrp:   lda tv_j
+        tay
+        txa
+        ldx arr_sz,y
+        jsr mul8
+        ldy tv_j
+        lda num
+        clc
+        adc arr_lo,y
+        sta p2
+        lda num+1
+        adc arr_hi,y
+        sta p2+1
+        ldx arr_sz,y
+        rts
+
+; character X leaves the party: the ones after move up
+partyout:
+        stx tv_ch
+        lda #0
+        sta tv_j
+@a:     ldx tv_ch
+        jsr arrp                ; p2 = theirs, X = size
+        stx tv_n
+        lda #5                  ; bytes to move: (5 - ch) * size
+        sec
+        sbc tv_ch
+        ldx tv_n
+        jsr mul8
+        ldy tv_n
+@m:     lda num
+        ora num+1
+        beq @z
+        lda (p2),y
+        ldy #0
+        sta (p2),y
+        inc p2
+        bne @d
+        inc p2+1
+@d:     ldy tv_n
+        lda num
+        bne @dl
+        dec num+1
+@dl:    dec num
+        jmp @m
+@z:     ldy #0                  ; the last place empty
+        tya
+@zl:    sta (p2),y
+        iny
+        cpy tv_n
+        bne @zl
+        inc tv_j
+        lda tv_j
+        cmp #arr_n
+        bne @a
+        dec S_NPC
+        jmp tvafter
+
+; a new character goes in place S_NPC (export/import/rolled have filled it in)
+partynew:
+        inc S_NPC
+tvafter:
+        jsr allstats
+        jsr allloads
+        lda #2                  ; the roster's lines blank first
+        sta tv_i
+@bl:    ldx #14
+        ldy tv_i
+        jsr at
+        ldx #25
+@sp:    jsr putsp
+        dex
+        bne @sp
+        inc tv_i
+        lda tv_i
+        cmp #8
+        bne @bl
+        jsr roster
+        jmp status
+
+; empty place X (all arrays)
+partyclear:
+        stx tv_ch
+        lda #0
+        sta tv_j
+@a:     ldx tv_ch
+        jsr arrp
+        lda #0
+        tay
+@c:     sta (p2),y
+        iny
+        dex
+        bne @c
+        inc tv_j
+        lda tv_j
+        cmp #arr_n
+        bne @a
+        rts
+
+; ---- writing a character's file -------------------------------------------------
+; byte A to the file at tvzp
+xput:   ldy #0
+        sta (tvzp),y
+        inc tvzp
+        bne @r
+        inc tvzp+1
+@r:     rts
+
+; character X -> XBUF..tvzp
+export: stx tv_ch
+        ldy #64+41+4-1          ; nothing wanted yet
+        lda #0
+@cl:    sta imap,y
+        dey
+        bpl @cl
+        lda #<XBUF
+        sta tvzp
+        lda #>XBUF
+        sta tvzp+1
+        lda #'A'
+        jsr xput
+        lda #'C'
+        jsr xput
+        lda #5
+        jsr xput
+        lda TVTYPE              ; the transfer marker (bit 0), not shown to the player
+        beq @fl
+        lda #1
+@fl:    jsr xput
+        ldx #0                  ; this adventure
+@ad:    lda S_ADVID,x
+        stx tv_i
+        jsr xput
+        ldx tv_i
+        inx
+        cpx #4
+        bne @ad
+        lda #0                  ; the arrays, in order (not S_LOAD: worked out again)
+        sta tv_j
+@a:     ldx tv_ch
+        jsr arrp
+        stx tv_n
+        ldy #0
+@b:     lda (p2),y
+        sty tv_i
+        jsr xput
+        ldy tv_i
+        iny
+        cpy tv_n
+        bne @b
+        inc tv_j
+        lda tv_j
+        cmp #arr_n
+        bne @a
+        ; the items: worn and in the pack
+        ldy #C_WEAP
+@w:     lda XBUF+XF_CHAR,y
+        tax
+        inc imap,x
+        iny
+        cpy #C_SHLD+1
+        bne @w
+        ldy #7
+@p:     lda XBUF+XF_PACK,y
+        tax
+        inc imap,x
+        dey
+        bpl @p
+        ; the spells: memorised, in the book, on scrolls
+        ldy #MEMN-1
+@sm:    lda XBUF+XF_MEMO,y
+        tax
+        inc smap,x
+        dey
+        bpl @sm
+        ldx #0
+@sb:    stx tv_i
+        txa
+        lsr a
+        lsr a
+        lsr a
+        tay
+        txa
+        and #7
+        tax
+        lda bits,x
+        and XBUF+XF_BOOKO,y
+        beq @nb
+        ldx tv_i
+        inc smap+1,x
+@nb:    ldx tv_i
+        inx
+        cpx #40
+        bne @sb
+        lda #1                  ; scrolls' spells and books' kinds
+        sta tv_i
+@it:    ldx tv_i
+        lda imap,x
+        beq @in
+        txa
+        jsr itemptr
+        ldy #I_TYPE
+        lda (p1),y
+        ldy #22
+        cmp #8                  ; scroll
+        bne @bk
+        lda (p1),y
+        tax
+        inc smap,x
+        bne @in
+@bk:    cmp #7                  ; book
+        bne @in
+        lda (p1),y
+        tax
+        inc kmap,x
+@in:    inc tv_i
+        lda tv_i
+        cmp #64
+        bne @it
+        lda #1                  ; spells' kinds
+        sta tv_i
+@sk:    ldx tv_i
+        lda smap,x
+        beq @sn
+        txa
+        jsr spptr
+        ldy #SP_KIND
+        lda (spp),y
+        and #3
+        tax
+        inc kmap,x
+@sn:    inc tv_i
+        lda tv_i
+        cmp #41
+        bne @sk
+        ; the kinds of magic
+        jsr xcount
+        lda #0
+        sta tv_i
+@kk:    ldx tv_i
+        lda kmap,x
+        beq @kn
+        jsr xone
+        txa                     ; name 12
+        ldx #12
+        jsr mul8
+        lda num
+        clc
+        adc #<SP_KN
+        sta p2
+        lda num+1
+        adc #>SP_KN
+        sta p2+1
+        lda #12
+        jsr xcopy
+        lda tv_i                ; slots 12
+        ldx #12
+        jsr mul8
+        lda num
+        clc
+        adc #<SP_SL
+        sta p2
+        lda num+1
+        adc #>SP_SL
+        sta p2+1
+        lda #12
+        jsr xcopy
+@kn:    inc tv_i
+        lda tv_i
+        cmp #4
+        bne @kk
+        ; the spells
+        jsr xcount
+        lda #1
+        sta tv_i
+@ss:    ldx tv_i
+        lda smap,x
+        beq @s2
+        jsr xone
+        txa
+        jsr spptr
+        lda spp
+        sta p2
+        lda spp+1
+        sta p2+1
+        lda #24
+        jsr xcopy
+@s2:    inc tv_i
+        lda tv_i
+        cmp #41
+        bne @ss
+        ; the items
+        jsr xcount
+        lda #1
+        sta tv_i
+@ii:    ldx tv_i
+        lda imap,x
+        beq @i2
+        jsr xone
+        txa
+        jsr itemptr
+        lda p1
+        sta p2
+        lda p1+1
+        sta p2+1
+        lda #24
+        jsr xcopy
+@i2:    inc tv_i
+        lda tv_i
+        cmp #64
+        bne @ii
+        rts
+
+; a count byte here, counted up by xone
+xcount: lda tvzp
+        sta tv_cnt
+        lda tvzp+1
+        sta tv_cnt+1
+        lda #0
+        jmp xput
+xone:   ldy #0                  ; one more; and its number (tv_i)
+        lda (tv_cnt),y
+        clc
+        adc #1
+        sta (tv_cnt),y
+        lda tv_i
+        jsr xput
+        ldx tv_i
+        rts
+; A bytes from p2 to the file
+xcopy:  sta tv_n
+        ldy #0
+@c:     lda (p2),y
+        sty tv_t
+        jsr xput
+        ldy tv_t
+        iny
+        cpy tv_n
+        bne @c
+        rts

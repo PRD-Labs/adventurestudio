@@ -1,0 +1,992 @@
+"""
+Compile a project into the C64 game: converts the PNG art, compiles the scripts, lays out the
+maps and writes the files the engine loads - as an ARC 2.50 archive for a CMD HD (unpacks into
+its own directory), a folder of files, a .d81 disk image (1581 / VICE) and a .zip of PRG files;
+or, on request, an EasyFlash cartridge (.crt).
+"""
+import os
+import re
+import zipfile
+
+from PIL import Image
+
+from . import c64gfx as G
+from .project import CLASSES, ITEM_TYPES, FACINGS, TRIGGERS, item_weight, item_meals
+from .script import Compiler, ScriptError, screen_codes
+from . import money as M
+from .shops import value_of
+
+
+def party_money(doc):
+    """The party's starting money in pence (older projects kept 'gold': a shilling each)."""
+    if "money_d" in doc:
+        return int(doc["money_d"])
+    return int(doc.get("gold", 0)) * 12
+
+ENGINE = os.path.join(os.path.dirname(__file__), "engine", "main.s")
+# PRD Labs' trademark lives apart from the GPL code: the default splash is used if it is there
+BRANDING = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "branding")
+DEFAULT_SPLASH = os.path.join(BRANDING, "splash_default.png")
+
+
+def splash_image(pr):
+    """The boot splash the adventure shows: a 320 x 200 image, or None for none."""
+    sp = pr.doc.get("splash", {}) or {}
+    art = sp.get("art", "")
+    if art == "(none)":
+        return None
+    if art:
+        if art in pr.list_art("splash"):
+            return pr.image("art/splash/%s.png" % art)
+        return None
+    return Image.open(DEFAULT_SPLASH) if os.path.exists(DEFAULT_SPLASH) else None
+MAPBASE = 0x8000
+LIMITS = {"MAP": 0x2000, "WALL": 0x2B00}         # (the wall set ends below the engine's GAME7 at $CB00)
+
+
+class BuildError(Exception):
+    def __init__(self, problems):
+        super().__init__("\n".join(problems))
+        self.problems = problems
+
+
+def dice(s):
+    m = re.match(r"\s*(\d+)\s*d\s*(\d+)\s*(?:\+\s*(\d+))?\s*$", s or "")
+    if not m:
+        return (0, 0, 0)
+    return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+
+
+def prg(addr, data):
+    return bytes([addr & 0xFF, addr >> 8]) + bytes(data)
+
+
+class Names:
+    """Numbers for everything the scripts can name."""
+
+    def __init__(self, pr):
+        self.pr = pr
+        self.flags = {}
+        self.counters = {}
+        self.maps = {n.lower(): i for i, n in enumerate(pr.maps)}
+        # only the pictures the adventure shows are compiled (an art library can hold hundreds)
+        have = {n.lower(): n for n in pr.list_art("pictures")}
+        used = []
+        tp = (pr.doc.get("title_picture", "title") or "").lower()
+        if tp in have:
+            used.append(tp)
+        for m in pr.maps.values():
+            for e in m.get("events", []):
+                for mm in re.finditer(r"(?im)^\s*picture\s+(.+?)\s*$", e.get("script", "")):
+                    k = mm.group(1).lower()
+                    if k != "off" and k in have and k not in used:
+                        used.append(k)
+        for sh in pr.doc.get("shops", []):                    # shop keepers' pictures
+            k = (sh.get("picture") or "").lower()
+            if k and k in have and k not in used:
+                used.append(k)
+        self.pics = {k: i for i, k in enumerate(used)}
+        self.pic_files = {k: have[k] for k in used}
+        self.mons = {m["name"].lower(): i for i, m in enumerate(pr.monsters)}
+        self.local = None
+        self.curmap = None              # the map whose events are being compiled
+        self.items_ = {it["name"].lower(): i + 1 for i, it in enumerate(pr.items)}
+        self.taverns = []                            # tavern names the scripts open (PETSCII)
+
+    def reputation(self):
+        """(the adventure has one, the 10 levels' names)."""
+        from .script import REP_NAMES
+        r = self.pr.doc.get("reputation", {}) or {}
+        names = [(x or "").strip() or d for x, d in zip((r.get("names") or []) + [""] * 10, REP_NAMES)]
+        return bool(r.get("on", True)), names
+
+    def rumours(self, mapname=None):
+        """[(entry number, what the game says)] for a map's tavern rumours (default: this map)."""
+        from . import quests as Q
+        mn = mapname or getattr(self, "curmap", None)
+        if mn is None:
+            raise KeyError("rumour: say which map's rumours (rumour MAPNAME)")
+        real = {k.lower(): k for k in self.pr.maps}
+        if mn.strip().lower() not in real:
+            raise KeyError("no map called %r" % mn)
+        return Q.rumour_lines(self.pr.doc, real[mn.strip().lower()])
+
+    def journal(self, name):
+        from .quests import entry_number
+        return entry_number(self.pr.doc, name)
+
+    def quest_stage(self, qname, stage):
+        from .quests import stage_number
+        return stage_number(self.pr.doc, qname, stage)
+
+    def price(self, name):
+        from .prices import lookup
+        return lookup(self.pr.doc, self.pr.items, name)
+
+    def shop(self, name):
+        """The script a `shop NAME` line stands for."""
+        from .shops import shop_script, value_of
+        for i, sh in enumerate(self.pr.doc.get("shops", [])[:15]):
+            if sh["name"].strip().lower() == name.strip().lower():
+                return shop_script(sh, {it["name"].lower(): it for it in self.pr.items}, i)
+        raise KeyError(name)
+
+    def flag(self, name):
+        k = name.strip().lower()
+        if k not in self.flags:
+            if len(self.flags) >= 256:
+                raise KeyError(name)
+            self.flags[k] = len(self.flags)
+        return self.flags[k]
+
+    def counter(self, name):
+        k = name.strip().lower()
+        if k not in self.counters:
+            if len(self.counters) >= 59:          # (60: the reputation; 61-63 the engine's)
+                raise KeyError(name)
+            self.counters[k] = len(self.counters) + 1
+        return self.counters[k]
+
+    def item(self, name):
+        return self.items_[name.strip().lower()]
+
+    def monster(self, name):
+        """While a map is being compiled the number is the monster's place in that map's own
+        monster table (each map carries the monsters it uses, so an adventure may have any number)."""
+        g = self.mons[name.strip().lower()]
+        if self.local is None:
+            return g
+        if g not in self.local:
+            if len(self.local) >= 40:
+                raise KeyError("more than 40 kinds of monster on one map")
+            self.local.append(g)
+        return self.local.index(g)
+
+    def picture(self, name):
+        return self.pics[name.strip().lower()]
+
+    def map(self, name):
+        return self.maps[name.strip().lower()]
+
+
+GRID_SHOT = 8                   # the battle map is 9 squares across
+
+
+XPNEED = [0, 8, 16, 32, 64, 96, 128, 160, 192, 224]   # (engine data.s: 256s for level n+1)
+
+
+def xp_for_level(level):
+    """The experience a character of this level has at least (levels have no cap)."""
+    xp = 0
+    for n in range(1, max(1, level)):
+        xp = XPNEED[n] * 256 if n < 10 else (224 + (n - 9) * 32) * 256
+    return xp
+
+
+def loot_pence(m):
+    """A monster's money in pence (0-255); older monsters have "gold" in shillings."""
+    if "loot_d" in m:
+        return max(0, min(255, int(m.get("loot_d") or 0)))
+    return max(0, min(255, int(m.get("gold", 0) or 0) * 12))
+
+
+def engine_files():
+    """The engine: GAME ($0801-$3FFF) and GAME2 ($6400-, loaded by GAME), and its symbols."""
+    from .asm6502 import Assembler
+    a = Assembler(None)
+    a.assemble_file(ENGINE, 0x0801)
+    mem, sym = a.mem, a.symbols
+    out = {}
+    for name, lo, hi in (("GAME", 0x0801, 0x4000), ("GAME2", 0x6400, 0x6A00), ("GAME3", 0x5444, 0x6000),
+                           ("GAME4", 0x7E00, 0x8000), ("GAME5", 0x4E80, 0x5000),
+                           ("GAME6", 0x0334, 0x0400), ("PAYOVL", 0x7110, 0x7700),
+                           ("PAYOVL2", 0x5000, 0x5444), ("GAME7", 0xCB00, 0xD000),
+                           ("SPCODE", 0x7970, 0x7A30)):        # (goes into the spells file)
+        addrs = [k for k in mem if lo <= k < hi]
+        if addrs:
+            a0, a1 = min(addrs), max(addrs)
+            data = bytearray(a1 - a0 + 1)
+            for k in addrs:
+                data[k - a0] = mem[k]
+            out[name] = prg(a0, bytes(data))
+    # the tavern: an overlay in the wall set's room, assembled on its own with these symbols
+    t = Assembler(dict(sym))
+    t.assemble_file(os.path.join(os.path.dirname(ENGINE), "tavernovl.s"), 0xB200)
+    addrs = [k for k in t.mem if 0xB200 <= k < 0xD000]
+    data = bytearray(max(addrs) - 0xB200 + 1)
+    for k in addrs:
+        data[k - 0xB200] = t.mem[k]
+    out["TAV"] = prg(0xB200, bytes(data))
+    sym = dict(sym)
+    sym["tav_end"] = t.symbols["tav_end"]
+    return out, sym
+
+
+def engine_prg():
+    files, sym = engine_files()
+    return files["GAME"], sym
+
+
+class Builder:
+    def __init__(self, pr, log=print):
+        self.pr = pr
+        self.log = log
+        self.files = {}
+        self.problems = []
+        self.names = Names(pr)
+
+    def problem(self, where, msg):
+        self.problems.append("%s: %s" % (where, msg))
+
+    def build(self):
+        pr = self.pr
+        if not pr.maps:
+            raise BuildError(["the adventure has no maps"])
+        if len(pr.items) > 63:
+            self.problem("items", "at most 63 items")
+        eng, self.symbols = engine_files()
+        self.payovl = eng.pop("PAYOVL")[2:]          # (kept in the SPX file, under the I/O chips)
+        self.payovl2 = eng.pop("PAYOVL2")[2:]
+        self.spcode = eng.pop("SPCODE", None)          # (goes into the spells file's header)
+        self.files.update(eng)
+        fnt = pr.image("art/font.png").convert("RGB")
+        try:
+            mcf = G.font(pr.image("art/font_mc.png").convert("RGB"))
+        except Exception:
+            mcf = G.mc_font(fnt)
+        self.files["FONT"] = prg(0x4000, G.font(fnt) + mcf)
+        self.walls = {n: i for i, n in enumerate(pr.list_art("walls"))}
+        # only the icons something uses are compiled
+        have = set(pr.list_art("icons"))
+        want = []
+        cmb = pr.doc.get("combat", {})
+        for n in ([cmb.get("floor", "floor"), cmb.get("obstacle", "rock"), cmb.get("outdoor_floor", "grass")] +
+                  [m.get("icon", "") for m in pr.monsters] +
+                  [c.get("icon") or c.get("class", "fighter") for c in pr.doc.get("party", [])] +
+                  [m.get("combat_floor", "") for m in pr.maps.values()]):
+            if n and n in have and n not in want:
+                want.append(n)
+        # floors are not figures: the figures are drawn standing on each floor in use
+        floors = []
+        dfl, ofl = cmb.get("floor", "floor"), cmb.get("outdoor_floor", "grass")
+        if any(m.get("type", "dungeon") == "dungeon" for m in pr.maps.values()) and dfl in have:
+            floors.append(dfl)
+        if any(m.get("type") == "overworld" for m in pr.maps.values()) and ofl in have and ofl not in floors:
+            floors.append(ofl)
+        for m in pr.maps.values():
+            cf = m.get("combat_floor", "")
+            if cf and cf in have and cf not in floors:
+                floors.append(cf)
+        if not floors:
+            floors = [dfl if dfl in have else (sorted(have)[0] if have else "")]
+        self.floors = floors
+        want = [n for n in want if n not in floors]
+        self.icon_names = want
+        self.icons = {n: i for i, n in enumerate(want)}
+        self.build_icons()
+        self.build_tiles()
+        self.build_monsters()
+        self.build_items()
+        for key, name in self.names.pic_files.items():
+            i = self.names.pics[key]
+            pin = pr.doc.get("shared_colours", {}).get("pictures/%s" % name)
+            png = pr.image("art/pictures/%s.png" % name)
+            cols = None
+            if pin:
+                _a, _b, cell = G.pick_colours([G._grid(png, (88, 88))])
+                cols = (0, pin[0], pin[1], cell)
+            data, _ = G.picture(png, cols)
+            self.files["PIC%02d" % i] = prg(0x5000, data)
+        # wall sets (their colours fit the backdrops used with them), then the maps
+        self.backs = {}                  # (backdrop, wall set) -> number
+        uses = {}
+        for name, m in pr.maps.items():
+            if m.get("type", "dungeon") == "dungeon":
+                ws = m.get("wallset", "stone")
+                uses.setdefault(ws, set())
+                if m.get("backdrop"):
+                    uses[ws].add(m["backdrop"])
+                    self.backs.setdefault((m["backdrop"], ws), len(self.backs))
+        self.wall_cols = {}
+        for wname in sorted(uses):
+            if wname not in self.walls:
+                continue
+            i = self.walls[wname]
+            from .cartart import wall_pack, wallset_from_pack
+            pack = wall_pack(pr, wname)
+            if pack:
+                try:
+                    data, cols = wallset_from_pack(pack)
+                except ValueError as ex:
+                    self.problem("wall set %s" % wname, str(ex))
+                    continue
+                self.wall_cols[wname] = cols
+                self.files["WALL%02d" % i] = prg(0xA000, data)
+                continue
+            bds = [pr.image("art/backdrops/%s.png" % b) for b in sorted(uses[wname]) if b in pr.list_art("backdrops")]
+            try:
+                grids = [G._grid(pr.image("art/walls/%s/%s.png" % (wname, part)), (88, 88)) for part in ("wall", "door")]
+                grids += [G._grid(b, (88, 88)) for b in bds]
+                mc1, mc2, cell = G.pick_colours(grids)
+                pin = pr.doc.get("shared_colours", {}).get("walls/%s" % wname)
+                if pin:
+                    mc1, mc2 = pin
+                cols = (0, mc1, mc2, cell)
+                data, cols = G.wallset(grids[0], grids[1], colours=cols)
+            except ValueError as ex:
+                self.problem("wall set %s" % wname, str(ex))
+                continue
+            self.wall_cols[wname] = cols
+            self.files["WALL%02d" % i] = prg(0xA000, data)
+        for k_, v_ in list(self.files.items()):
+            if k_.startswith("WALL") and len(v_) - 2 > LIMITS["WALL"]:
+                self.problem("wall set", "%s takes %d bytes; at most %d" % (k_, len(v_) - 2, LIMITS["WALL"]))
+        for (bname, wname), k in self.backs.items():
+            if bname not in pr.list_art("backdrops"):
+                self.problem("backdrop", "no backdrop picture called %r" % bname)
+                continue
+            if wname in self.wall_cols:
+                self.files["BACK%02d" % k] = prg(0xE000, G.backdrop(pr.image("art/backdrops/%s.png" % bname),
+                                                                     self.wall_cols[wname]))
+        for i, (name, m) in enumerate(pr.maps.items()):
+            self.build_map(i, name, m, set())
+        self.names.curmap = None
+        self.build_start()
+        self.build_splash()
+        self.build_spells()
+        self.problems = list(dict.fromkeys(self.problems))
+        if self.problems:
+            raise BuildError(self.problems)
+        return self.files
+
+    # ---------------------------------------------------------------- art
+    def build_icons(self):
+        """ICONS, for the 3/4 view combat screen (multicolour bitmap, 90 bytes a picture: 72 pixels,
+        9 screen colours, 9 colour-RAM colours):
+            +0 n figures, +1 floors, +2 obstacle (figure number, 255 none), +3 dungeon floor,
+            +4 outdoor floor, then for each floor: the floor, the floor in a wall's shadow and the n
+            figures standing on it; then two pictures (top, front) for the walls of each wall set."""
+        from . import oblique as O
+        pr = self.pr
+        names = self.icon_names
+        combat = pr.doc.get("combat", {})
+        obst = combat.get("obstacle", "rock")
+        obst = self.icons.get(obst, 255) if obst else 255
+        floors = self.floors
+        dfl = floors.index(combat.get("floor", "floor")) if combat.get("floor", "floor") in floors else 0
+        ofl = floors.index(combat.get("outdoor_floor", "grass")) if combat.get("outdoor_floor", "grass") in floors else 0
+        self.floor_group = {f: i for i, f in enumerate(floors)}
+        out = bytearray([len(names), len(floors), obst, dfl, ofl])
+        enc = lambda im: G.icon(G.convert(im, (24, 24), "bitmap", dither=0.25, sharpen=False, contrast=1)[0])
+        figs = [pr.image("art/icons/%s.png" % n) for n in names]
+        for f in floors:
+            fl = pr.image("art/icons/%s.png" % f) if f else Image.new("RGBA", (24, 24), (0, 0, 0, 255))
+            out += enc(fl) + enc(O.floor_shadow(fl))
+            for im in figs:
+                out += enc(O.figure_on(fl, im))
+        self.cwall = {}
+        base = len(floors) * (len(names) + 2)
+        for m in pr.maps.values():
+            ws = m.get("wallset", "stone")
+            if m.get("type", "dungeon") != "dungeon" or ws in self.cwall or ws not in self.walls:
+                continue
+            try:
+                src = pr.image("art/walls/%s/wall.png" % ws)
+                from .cartart import wall_pack, front_wall_texture
+                pack = wall_pack(pr, ws)
+                if pack:                                       # the game's own wall, close up
+                    src = front_wall_texture(pack) or src.crop((24, 8, 64, 48)).resize((88, 88))
+                top, front = O.wall_pieces(src)
+            except Exception as ex:
+                self.problem("wall set %s" % ws, "combat wall: %s" % ex)
+                continue
+            self.cwall[ws] = base + 2 * len(self.cwall)
+            out += enc(top) + enc(front)
+        if len(out) > 0x2000:
+            self.problem("icons", "the combat pictures take %d bytes, at most 8192: use fewer kinds of "
+                         "monster icon or fewer combat floors" % len(out))
+        self.files["ICONS"] = prg(0xA000, out)
+
+    def build_tiles(self):
+        tiles = {i: v for i, v in self.pr.tiles().items() if v[0] != "party"}
+        party = next((rel for i, (n, rel) in self.pr.tiles().items() if n == "party"), None)
+        if any(i >= 46 for i in tiles):
+            self.problem("tiles", "tile numbers go from 0 to 45")
+        grids = {i: G._grid(self.pr.image(rel), (16, 16)) for i, (n, rel) in tiles.items() if i < 46}
+        mc1, mc2, _c = G.pick_colours(list(grids.values()) or [[[0] * 16] * 16])
+        pin = self.pr.doc.get("shared_colours", {}).get("tiles")
+        if pin:
+            mc1, mc2 = pin
+        shared = (0, mc1, mc2)
+        head = bytearray(52)
+        for i in grids:
+            head[i] = 1 if self.pr.tile_blocked(i) else 0
+        head[46], head[47] = mc1, mc2
+        spr = bytes(64)
+        if party:
+            sg = G._grid(self.pr.image(party), (16, 16))
+            sg = [row + [None] * 8 for row in sg] + [[None] * 24] * 5
+            sd = G.sprite(sg, (0, 1, 12))
+            spr = sd[:63] + b"\0"
+            head[48], head[49], head[50] = sd[63], 1, 12
+        body = bytearray()
+        for i in range(46):
+            if i in grids:
+                data, cols = G.tile(grids[i], shared)
+            else:
+                data, cols = bytes(32), bytes(4)
+            body += data + cols
+        self.files["TILES"] = prg(0xF800, bytes(head) + spr + bytes(body))
+
+    # ---------------------------------------------------------------- tables
+    def monster_record(self, m):
+        r = bytearray(32)
+        r[0:12] = screen_codes(m["name"].ljust(12)[:12])
+        n, s, p = dice(m.get("damage", "1d6"))
+        if not n:
+            self.problem("monster %s" % m["name"], "damage should look like 1d6 or 2d4+1")
+        ac = int(m.get("ac", 7))
+        icon = m.get("icon", "")
+        if icon not in self.icons:
+            self.problem("monster %s" % m["name"], "no icon called %r" % icon)
+        xp = int(m.get("xp", 10))
+        r[12:24] = bytes([max(1, int(m.get("hd", 1))), ac & 0xFF, int(m.get("to_hit", 19)), int(m.get("attacks", 1)),
+                          n, s, p, int(m.get("move", 3)), self.icons.get(icon, 0), xp & 0xFF, (xp >> 8) & 0xFF,
+                          loot_pence(m)])
+        rng = max(0, min(GRID_SHOT, int(m.get("range", 0) or 0)))        # a monster that shoots
+        if rng:
+            sn, ss, sp = dice(m.get("shot", "") or m.get("damage", "1d6"))
+            if not sn:
+                self.problem("monster %s" % m["name"], "its shot's damage should look like 1d6")
+            r[24:29] = bytes([rng, sn, ss, sp, max(0, min(255, int(m.get("shots", 0) or 0)))])
+        return bytes(r)
+
+    def build_monsters(self):
+        for m in self.pr.monsters:                    # checked once here; the maps carry the records
+            self.monster_record(m)
+
+    def build_items(self):
+        out = bytearray(24)                      # item 0 = nothing
+        for it in self.pr.items[:63]:
+            r = bytearray(24)
+            r[0:12] = screen_codes(it["name"].ljust(12)[:12])
+            t = ITEM_TYPES.index(it.get("type", "thing")) if it.get("type", "thing") in ITEM_TYPES else 0
+            n, s, p = dice(it.get("damage", ""))
+            cls = 0
+            for k, ch in enumerate("FPMT"):
+                if ch in (it.get("classes") or "FPMT").upper().replace("C", "P"):
+                    cls |= 1 << k
+            r[12:21] = bytes([t, n, s, p, int(it.get("ac", 0)) & 0xFF, int(it.get("hit", 0)) & 0xFF,
+                              *divmod(min(65535, value_of(it)), 256)[::-1], cls])
+            r[21] = item_weight(it)
+            r[22] = item_meals(it)
+            if it.get("type") == "weapon" and int(it.get("range", 0) or 0):
+                r[22] = max(1, min(GRID_SHOT, int(it["range"])))     # how far it shoots
+                am = (it.get("ammo") or "").strip().lower()
+                if am:
+                    names = [x["name"].lower() for x in self.pr.items[:63]]
+                    if am not in names:
+                        self.problem("item %s" % it["name"], "it shoots %r, which isn't an item" % it["ammo"])
+                    else:
+                        r[23] = names.index(am) + 1
+            if it.get("type") in ("book", "scroll"):
+                self.book_record(it, r)
+            out += r
+        out = out.ljust(64 * 24, b"\0")          # (free places: a tavern may bring items in)
+        self.files["ITEMS"] = prg(0x6A00, out)
+
+    def book_record(self, it, r):
+        """A spellbook: its kind of magic (+22) and spells (+13..17).  A scroll: its spell (+22) and
+        the chance of scribing it (+23)."""
+        from . import magic as MG
+        pr = self.pr
+        where = "item %s" % it["name"]
+        spells = pr.spells[:MG.MAX_SPELLS]
+        names = [s["name"].lower() for s in spells]
+        kinds = [k.get("name", "").lower() for k in MG.kinds(pr.doc)]
+        if it["type"] == "book":
+            k = (it.get("magic") or "").lower()
+            if k not in kinds:
+                self.problem(where, "a spellbook needs a kind of magic")
+            r[22] = kinds.index(k) if k in kinds else 0
+            for n in it.get("spells", []):
+                if n.lower() not in names:
+                    self.problem(where, "no spell called %r" % n)
+            r[13:18] = MG.book_bits(it.get("spells", []), spells)
+        else:
+            n = (it.get("spell") or "").lower()
+            if n not in names:
+                self.problem(where, "a scroll needs a spell")
+            r[22] = names.index(n) + 1 if n in names else 0
+            ch = it.get("chance", "")
+            r[23] = max(0, min(100, int(ch))) if str(ch).strip() not in ("", "None") else \
+                max(0, min(100, int(pr.doc.get("scribe_chance", 75))))
+            r[13:18] = bytes(5)
+
+    def build_spells(self):
+        from . import magic as MG
+        pr = self.pr
+        kinds = MG.kinds(pr.doc)
+        if len(pr.doc.get("magic", [])) > MG.MAX_KINDS:
+            self.problem("magic", "at most %d kinds of magic" % MG.MAX_KINDS)
+        head = bytearray(0x130)
+        code = getattr(self, "spcode", None)            # engine code in the header's spare bytes
+        if code:
+            a0 = code[0] | code[1] << 8
+            head[a0 - 0x7900:a0 - 0x7900 + len(code) - 2] = code[2:]
+        spells = pr.spells[:MG.MAX_SPELLS]
+        if len(pr.spells) > MG.MAX_SPELLS:
+            self.problem("spells", "at most %d spells; the rest are left out" % MG.MAX_SPELLS)
+        head[0] = len(spells)
+        head[1:5] = bytes(MG.class_kinds(pr.doc, CLASSES))
+        for i, kd in enumerate(kinds):
+            head[9 + 12 * i:21 + 12 * i] = screen_codes((kd.get("name", "") + " MAGIC").ljust(12)[:12])
+            for p in MG.check_slots(kd):
+                self.problem("magic %s" % kd.get("name"), p)
+            head[0x40 + 12 * i:0x40 + 12 * i + 12] = bytes(MG.point_table(kd))
+        names = [kd.get("name", "").lower() for kd in kinds]
+        body = bytearray()
+        for s in spells:
+            where = "spell %s" % s.get("name")
+            k = (s.get("kind") or "").lower()
+            if k not in names:
+                self.problem(where, "no kind of magic called %r" % s.get("kind"))
+                k = names[0] if names else ""
+            if s.get("effect") in ("damage", "heal", "sleep") and not MG.dice(s.get("dice", "")):
+                self.problem(where, "the dice should look like 2d4+1")
+            fl = 0
+            if s.get("flag") and s.get("flag_action") in ("set", "clear"):
+                try:
+                    fl = self.names.flag(s["flag"])
+                except KeyError:
+                    self.problem(where, "too many flags")
+            it = 0
+            if s.get("item") and s.get("item_action") in ("give", "take"):
+                try:
+                    it = self.names.item(s["item"])
+                except KeyError:
+                    self.problem(where, "no item called %r" % s["item"])
+            body += MG.spell_record(s, names.index(k) if k in names else 0, fl, it)
+        self.files["SPELLS"] = prg(0x7900, bytes(head) + bytes(body))
+        # SPX, copied under the I/O chips at $D000: the spells' words and scripts ($D000-$D5FF),
+        # the shops ($D570: till targets, takes notes, dishonest %) and the paying overlay ($D5F0,
+        # and its second part at $DBE0)
+        spx = MG.spx_file(spells, self.names, self.problem).ljust(MG.SPX_MAX, b"\0")
+        shops = bytearray(128)
+        for i, sh in enumerate(pr.doc.get("shops", [])[:15]):
+            p_, s_, d_ = M.shop_till(sh)
+            if sh.get("notes", True) and sh.get("till_notes") is None:
+                p_ -= p_ // 2
+            shops[8 * i:8 * i + 8] = bytes([p_ & 255, p_ >> 8, s_ & 255, s_ >> 8, d_ & 255, d_ >> 8,
+                                            (1 if sh.get("notes", True) else 0) |
+                                            max(0, min(100, int(sh.get("spot", 100) or 0))) << 1,
+                                            max(0, min(100, int(sh.get("dishonest", 0) or 0)))])
+        self.files["SPX"] = prg(0x8000, spx + bytes(shops) + self.payovl.ljust(0x5F0, b"\0")[:0x5F0]
+                                + self.payovl2.ljust(0x420, b"\0")[:0x420])
+
+    def build_splash(self):
+        """SPLASH ($c000: screen colours, colour RAM, the code) and SPLASHB (the bitmap at $e000)."""
+        from .asm6502 import Assembler
+        a = Assembler(dict(self.symbols))
+        a.assemble_file(os.path.join(os.path.dirname(ENGINE), "splash.s"), 0xC7D0)
+        code = bytearray(a.mem[k] for k in range(0xC7D0, a.symbols["spl_end"]))
+        sym = a.symbols
+        img = splash_image(self.pr)
+        secs = max(0, min(20, int((self.pr.doc.get("splash", {}) or {}).get("seconds", 3))))
+        if img is None:
+            code[sym["spl_on"] - 0xC7D0] = 0
+            scr = col = bytes(1000)
+        else:
+            cells = G.bm_cells(G._grid(img.convert("RGBA"), (320, 200)), 40, 25, 0)
+            scr = bytes(c[1] for c in cells)
+            col = bytes(c[2] for c in cells)
+            self.files["SPLASHB"] = prg(0xE000, b"".join(c[0] for c in cells))
+        t = secs * 60
+        code[sym["spl_time"] - 0xC7D0] = t & 255
+        code[sym["spl_time"] - 0xC7D0 + 1] = t >> 8
+        self.files["SPLASH"] = prg(0xC000, (scr + col).ljust(0x7D0, b"\0") + bytes(code))
+
+    def build_start(self):
+        pr = self.pr
+        st = bytearray(1024)
+        st[0] = ord("G")
+        start = pr.doc.get("start", {})
+        try:
+            st[1] = self.names.map(start.get("map", ""))
+        except KeyError:
+            self.problem("start", "the start map %r does not exist" % start.get("map"))
+        st[2], st[3] = int(start.get("x", 1)), int(start.get("y", 1))
+        st[4] = FACINGS.index(start.get("facing", "N")) if start.get("facing", "N") in FACINGS else 0
+        party = pr.doc.get("party", [])[:6]
+        if not party:
+            self.problem("party", "the adventure needs at least one character")
+        st[7] = len(party)
+        st[9], st[10] = st[2], st[3]
+        # coins: the party's money shared out coin by coin
+        purses = [[0, 0, 0] for _ in range(max(1, len(party)))]
+        for kind, n in enumerate(M.coins(party_money(pr.doc))):
+            for k in range(n):
+                purses[k % len(purses)][kind] += 1
+        for i, pu in enumerate(purses[:6]):
+            for kind in range(3):
+                v = min(65535, pu[kind])
+                st[512 + 6 * i + 2 * kind], st[513 + 6 * i + 2 * kind] = v & 0xFF, v >> 8
+        # each caster's spellbook first, then the party's pack shared out round the party
+        from . import magic as MG
+        npc = len(purses)
+        packs = [[] for _ in range(npc)]
+        books = {}
+        for i, c in enumerate(party):
+            b = c.get("spellbook") or ""
+            if b:
+                it = pr.item(b)
+                if not it or it.get("type") != "book":
+                    self.problem("character %s" % c["name"], "%r is not a spellbook" % b)
+                else:
+                    packs[i].append(it)
+                    books[i] = it
+        k = 0
+        for name in pr.doc.get("pack", []):
+            it = pr.item(name)
+            if not it:
+                self.problem("party pack", "no item called %r" % name)
+                continue
+            for _t in range(npc):
+                if len(packs[k % npc]) < 8:
+                    break
+                k += 1
+            if len(packs[k % npc]) >= 8:
+                self.problem("party pack", "the packs are full; %r is left out" % name)
+                break
+            packs[k % npc].append(it)
+            k += 1
+        for i, pk in enumerate(packs[:6]):
+            for j, it in enumerate(pk):
+                st[548 + 8 * i + j] = self.names.item(it["name"])
+                st[822 + 8 * i + j] = item_meals(it)
+            if i in books:
+                st[988 + 5 * i:993 + 5 * i] = MG.book_bits(books[i].get("spells", []), pr.spells)
+        # shop tills
+        shops = pr.doc.get("shops", [])
+        if len(shops) > 15:
+            self.problem("shops", "at most 15 shops; the rest have no till")
+        for i, sh in enumerate(shops[:15]):
+            coins = list(M.shop_till(sh))
+            tn = sh.get("till_notes")
+            if sh.get("notes", True) and tn is not None:   # the notes the writer put in it
+                st[752 + 2 * i], st[753 + 2 * i] = min(255, int(tn[0])), min(255, int(tn[1]))
+            elif sh.get("notes", True):                   # half its pounds as £1 notes
+                st[752 + 2 * i] = min(255, coins[0] // 2)
+                coins[0] -= coins[0] // 2
+            for kind, n in enumerate(coins):
+                n = min(65535, n)
+                st[620 + 6 * i + 2 * kind], st[620 + 6 * i + 2 * kind + 1] = n & 0xFF, n >> 8
+        # taverns: rolling up new characters
+        tv = pr.doc.get("tavern", {})
+        st[784] = {"3d6": 0, "4d6": 1, "points": 2}.get(tv.get("method", "4d6"), 1)
+        st[785] = max(0, min(60, int(tv.get("points", 20))))
+        lv = max(1, min(255, int(tv.get("start_level", 1) or 1)))     # new characters may start at this level
+        if lv > 1:
+            xp = xp_for_level(lv)
+            st[807:811] = bytes([lv, xp & 0xFF, (xp >> 8) & 0xFF, xp >> 16])
+        for kind, n in enumerate(M.coins(int(tv.get("money_d", 240)))):
+            n = min(65535, n)
+            st[786 + 2 * kind], st[787 + 2 * kind] = n & 0xFF, n >> 8
+        for k, cls in enumerate(CLASSES):
+            st[792 + k] = self.icons.get(cls, self.icons.get("cleric", 0) if cls == "priest" else 0)
+        st[796] = max(1, min(12, int(tv.get("move", 3))))
+        st[797:801] = bytes.fromhex(pr.adventure_id())
+        mo = pr.doc.get("money_opts", {})
+        st[5] = max(1, min(255, int(round(float(mo.get("coin_lb", 1)) * 4))))
+        st[6] = max(0, min(255, int(mo.get("bank_fee", 2))))
+        st[812] = min(15, len(shops))
+        rp = pr.doc.get("reputation", {}) or {}                       # counter 60: the reputation
+        st[48 + 60] = max(1, min(10, int(rp.get("start", 5)))) if rp.get("on", True) else 0
+        st[813] = 255
+        # casters start with their slots filled (their book's spells in turn) and ready
+        kinds = MG.kinds(pr.doc)
+        spells = pr.spells[:MG.MAX_SPELLS]
+        for i, c in enumerate(party):
+            if i not in books:
+                continue
+            kname = (books[i].get("magic") or "").lower()
+            k = next((n for n, kd in enumerate(kinds) if kd.get("name", "").lower() == kname), None)
+            if k is None:
+                continue
+            inbook = {n.lower() for n in books[i].get("spells", [])}
+            room = MG.point_table(kinds[k])[min(12, max(1, int(c.get("level", 1)))) - 1]
+            ids = sorted((n + 1 for n, sp in enumerate(spells)
+                          if (sp.get("kind") or "").lower() == kname and sp["name"].lower() in inbook),
+                         key=lambda n: (int(spells[n - 1].get("level", 1)), n))
+            mem, took = [], 0          # each of their book's spells in turn (cheapest first) while they fit
+            added = True
+            while added and len(mem) < MG.MAX_MEM:
+                added = False
+                for n in ids:
+                    c_ = MG.cost(spells[n - 1].get("level", 1), n in mem)
+                    if took + c_ <= room and len(mem) < MG.MAX_MEM:
+                        mem.append(n)
+                        took += c_
+                        added = True
+            st[880 + 16 * i:880 + 16 * i + len(mem)] = bytes(mem)
+            st[976 + 2 * i], st[977 + 2 * i] = 0xFF, 0xFF
+        # the clock and hunger
+        tm = pr.doc.get("time", {})
+        st[870] = 0
+        st[871] = max(0, min(23, int(tm.get("start_hour", 8))))
+        st[872], st[873] = 1, 0
+        st[874] = max(0, min(255, int(tm.get("dungeon", 1))))
+        st[875] = max(0, min(255, int(tm.get("overworld", 60))))
+        st[876] = 1 if pr.doc.get("hunger", True) else 0
+        for i, c in enumerate(party):
+            r = bytearray(32)
+            r[0:10] = screen_codes(c["name"].ljust(10)[:10])
+            cls = CLASSES.index(c.get("class", "fighter")) if c.get("class", "fighter") in CLASSES else 0
+            lvl = max(1, min(255, int(c.get("level", 1))))
+            hp = max(1, int(c.get("hp", 8)))
+            r[10], r[11], r[12], r[13], r[14] = cls, lvl, hp, hp, 0
+            r[15], r[16], r[17] = int(c.get("str", 12)), int(c.get("dex", 12)), int(c.get("con", 12))
+            r[18] = max(1, 21 - lvl if cls == 0 else 20 - (lvl - 1) // 2)
+            r[19] = 10
+            for k, key in enumerate(("weapon", "armour", "shield")):
+                nm = c.get(key) or ""
+                if nm:
+                    try:
+                        r[20 + k] = self.names.item(nm)
+                    except KeyError:
+                        self.problem("character %s" % c["name"], "no item called %r" % nm)
+            xp = max(int(c.get("xp", 0) or 0), xp_for_level(lvl))     # (at least what their level took)
+            xp = min(xp, 0xFFFFFF)
+            r[23], r[24] = xp & 0xFF, (xp >> 8) & 0xFF
+            st[596 + 4 * i + 3] = xp >> 16                                # (the third byte: with their load)
+            icon = c.get("icon") or CLASSES[cls]
+            if icon not in self.icons:
+                self.problem("character %s" % c["name"], "no icon called %r" % icon)
+            r[25] = self.icons.get(icon, 0)
+            r[26] = int(c.get("move", 3))
+            st[128 + 32 * i:160 + 32 * i] = r
+        t = screen_codes(pr.doc.get("title", "")[:40].center(40))
+        st[448:488] = t
+        tp = pr.doc.get("title_picture", "title")
+        st[488] = self.names.pics.get(tp.lower(), 255) if tp else 255
+        self.files["START"] = prg(0x6000, st)
+        # a new game can start in a tavern (TAVSTART: its name as TVNAME holds it, and its kind)
+        stv = (pr.doc.get("start", {}).get("tavern") or "").strip()
+        if stv:
+            from .script import tavern_id
+            nm = tavern_id(stv)
+            if not nm:
+                self.problem("start", "the start tavern needs a name (letters A-Z, 0-9 and spaces)")
+            else:
+                if nm not in self.names.taverns:
+                    self.names.taverns.append(nm)
+                t = bytearray(16)
+                t[0] = len(nm)
+                t[1:1 + len(nm)] = nm.encode("ascii")
+                self.files["TAVSTART"] = prg(0xB110, bytes(t))
+        # the taverns, so that loading a game can find the files of the party's characters
+        tv = bytes([min(30, len(self.names.taverns))])
+        for t in self.names.taverns[:30]:
+            tv += bytes([len(t)]) + t.encode("ascii")
+        self.files["TAVERNS"] = prg(0xAE40, tv)
+        # the words on the gravestones
+        from . import stones as ST
+        for msg in ST.check(pr.doc):
+            self.problem("gravestones", msg)
+        self.files["STONES"] = prg(ST.AT, ST.file_bytes(pr.doc))
+
+    # ---------------------------------------------------------------- maps
+    def build_map(self, idx, name, m, used_walls):
+        pr = self.pr
+        where = "map %s" % name
+        dungeon = m.get("type", "dungeon") == "dungeon"
+        w, h = (16, 16) if dungeon else (int(m["width"]), int(m["height"]))
+        head = bytearray(48)
+        head[0] = 0 if dungeon else 1
+        head[1], head[2] = w, h
+        if dungeon:
+            ws = m.get("wallset", "stone")
+            if ws not in self.walls:
+                self.problem(where, "no wall set called %r" % ws)
+            else:
+                used_walls.add(ws)
+            head[3] = self.walls.get(ws, 0)
+        self.names.local = []
+        self.names.curmap = name
+        enc = m.get("encounters", {}) or {}
+        groups = enc.get("groups", [])[:4]
+        head[8] = int(enc.get("chance", 0)) if groups else 0
+        head[9] = len(groups) | (0x80 if dungeon and m.get("dark") else 0)   # pitch black: needs a light
+        for k, g in enumerate(groups):
+            try:
+                mid = self.names.monster(g["monster"])
+            except KeyError:
+                self.problem(where, "random encounter: no monster called %r" % g["monster"])
+                mid = 0
+            head[10 + 4 * k:14 + 4 * k] = bytes([mid, max(1, int(g.get("min", 1))), max(1, int(g.get("max", 1))), 0])
+        # neighbouring maps: walking off an edge leads into them (big imported maps are cut up)
+        nb = m.get("neighbours", {}) or {}
+        for k, d in enumerate("NESW"):
+            head[13 + 4 * k] = 255
+            if nb.get(d):
+                try:
+                    head[13 + 4 * k] = self.names.map(nb[d])
+                except KeyError:
+                    self.problem(where, "next map %s: no map called %r" % (d, nb[d]))
+        head[26:42] = screen_codes(name.upper()[:16].ljust(16))
+        head[47] = 255
+        cf = m.get("combat_floor") or (pr.doc.get("combat", {}).get("outdoor_floor", "grass") if not dungeon else "")
+        head[6] = self.floor_group.get(m.get("combat_floor") or "", 255)
+        head[7] = self.cwall.get(m.get("wallset", "stone"), 255) if dungeon else 255
+        if dungeon and m.get("backdrop"):
+            head[47] = self.backs.get((m["backdrop"], m.get("wallset", "stone")), 255)
+        evs = m.get("events", [])
+        sq_at = MAPBASE + 48
+        squares = bytearray()
+        if dungeon:
+            for y in range(16):
+                for x in range(16):
+                    squares.append(m["walls"][y][x] & 0xFF)
+        else:
+            for y in range(h):
+                for x in range(w):
+                    t = m["tiles"][y][x]
+                    if t >= 46:
+                        self.problem(where, "tile %d at %d,%d: tiles go from 0 to 45" % (t, x, y))
+                    squares.append(t % 46)
+        ev_at = sq_at + len(squares)
+        table = bytearray()
+        code = bytearray()
+        code_at = ev_at + 6 * len(evs)
+        comp = Compiler(self.names)
+        from . import quests as Q
+        for e in evs:
+            src, before = Q.wrap(self.pr.doc, name, e)             # (the quests' stage changes and gates)
+            try:
+                c = comp.compile(src, code_at + len(code))
+            except ScriptError as ex:
+                ln = ex.line - before if ex.line > before else ex.line
+                self.problem("%s, event '%s'" % (where, e.get("name", e.get("id"))),
+                             ex.msg + (" (line %d)" % ln if ex.line > before else " (in what a quest adds)"))
+                c = b"\0"
+            once = self.names.flag("__once_%d_%d" % (idx, e["id"])) if e.get("once") else 255
+            trig = TRIGGERS.index(e.get("trigger", "step")) if e.get("trigger", "step") in TRIGGERS else 0
+            a = code_at + len(code)
+            table += bytes([int(e["x"]), int(e["y"]), trig, once, a & 0xFF, a >> 8])
+            code += c
+        # the monsters this map's fights use
+        mon_at = code_at + len(code)
+        for g in self.names.local:
+            code += self.monster_record(pr.monsters[g])
+        self.names.local = None
+        head[4], head[5] = mon_at & 0xFF, mon_at >> 8
+        head[42], head[43] = sq_at & 0xFF, sq_at >> 8
+        head[44], head[45] = ev_at & 0xFF, ev_at >> 8
+        head[46] = len(evs)
+        data = bytes(head) + bytes(squares) + bytes(table) + bytes(code)
+        if len(data) > LIMITS["MAP"]:
+            self.problem(where, "the map and its events take %d bytes; a map holds at most %d - move some events to another map or shorten texts" % (len(data), LIMITS["MAP"]))
+        self.files["MAP%02d" % idx] = prg(MAPBASE, data)
+
+    # ---------------------------------------------------------------- output
+    def reu_boot(self):
+        """The REU start (file REU), for the disk and ARC builds: the same game, with a RAM
+        Expansion Unit keeping copies of its files (engine/reuboot.s).  Not on the cartridge:
+        an EasyFlash and an REU can't share the expansion port."""
+        from .asm6502 import Assembler
+        files = self.files
+        names = sorted(files)
+        sym = self.symbols
+        base = {"FNAME": sym["fname"], "FNLEN": sym["fnlen"], "LDF": sym["loadfile"],
+                "LDFDISK": sym["ldf_disk"], "START": sym["start"], "DIRN": len(names)}
+        path = os.path.join(os.path.dirname(ENGINE), "reuboot.s")
+        probe = dict(base, IMG1=0x900, IMG1N=1, IMG2=0x900, IMG2N=1, IMG3=0x900, IMG3N=1,
+                     LASTIMG=0x900, LASTN=1, RDIR=0x900)
+        a = Assembler(probe)
+        a.assemble_file(path, 0x0801)
+        pieces = [("IMG1", 0x0200, a.symbols["part1_end"]), ("IMG2", 0x02A7, a.symbols["part2_end"]),
+                  ("IMG3", 0x0118, a.symbols["part3_end"]), ("LASTIMG", 0xC000, a.symbols["last_end"])]
+        at = a.symbols["boot_end"]
+        place = {}
+        for nm, lo, hi in pieces:
+            place[nm] = (at, lo, hi)
+            at += hi - lo
+        rdir = at
+        a = Assembler(dict(base, RDIR=rdir, **{nm: p[0] for nm, p in place.items()},
+                           **{nm[:-3] + "N" if nm == "LASTIMG" else nm + "N": p[2] - p[1] for nm, p in place.items()}))
+        a.assemble_file(path, 0x0801)
+        mem = a.mem
+        out = bytearray(mem.get(k, 0) for k in range(0x0801, a.symbols["boot_end"]))
+        for nm, (dst, lo, hi) in place.items():
+            out += bytes(mem.get(k, 0) for k in range(lo, hi))
+        d = bytearray()
+        for n in names:                        # name[16] cached REU address[3] length[2] -[2]
+            d += n.encode("latin-1")[:16].ljust(16, b"\0") + bytes(8)
+        out += d + bytes(24)
+        if 0x0801 + len(out) > 0xC000:
+            raise BuildError(["too many files for the REU start's directory"])
+        return prg(0x0801, bytes(out))
+
+    def write(self, out_dir):
+        files = self.build() if not self.files else self.files
+        files = dict(files)
+        files["REU"] = self.reu_boot()                 # (the disk and the ARC: not the cartridge)
+        disk = os.path.join(out_dir, "disk")
+        os.makedirs(disk, exist_ok=True)
+        for f in os.listdir(disk):
+            os.remove(os.path.join(disk, f))
+        for name, data in files.items():
+            open(os.path.join(disk, name), "wb").write(data)
+        title = self.pr.doc.get("title", "ADVENTURE")
+        base = re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_") or "adventure"
+        from .d81 import make_d81
+        d81 = os.path.join(out_dir, base + ".d81")
+        order = ["GAME", "REU"] + sorted(k for k in files if k not in ("GAME", "REU"))
+        make_d81(d81, [(k, files[k]) for k in order], title[:16], "AS")
+        z = os.path.join(out_dir, base + "_files.zip")
+        with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+            for k in order:
+                zf.writestr(k.lower() + ".prg", files[k])
+        # the CMD HD package: an ARC 2.50 archive that unpacks into its own directory
+        from . import arc250
+        folder = arc250.petscii_name(title)
+        arcname = (re.sub(r"[^A-Za-z0-9]+", "", title).upper() or "GAME")[:12]      # + ".ARC": a 16-letter CBM name
+        arc = os.path.join(out_dir, arcname + ".ARC")
+        for f in os.listdir(out_dir):
+            if f.upper().endswith(".ARC"):
+                os.remove(os.path.join(out_dir, f))
+        open(arc, "wb").write(arc250.make_archive([(k, files[k]) for k in order], folder))
+        size = sum(len(v) for v in files.values())
+        self.log("%d files, %d KB; disk image %s" % (len(files), size // 1024, d81))
+        from . import easyflash as EF
+        used, cap, n, nmax = EF.fit(files)
+        ef_note = "EasyFlash: %d KB of %d KB (%d%%), %d of %d files" % (used // 1024, cap // 1024,
+                                                                         100 * used // cap, n, nmax)
+        if used > cap or n > nmax:
+            ef_note = "TOO BIG FOR AN EASYFLASH: " + ef_note
+        elif used > cap * 9 // 10:
+            ef_note = "NEARLY FULL - " + ef_note
+        return {"disk": disk, "d81": d81, "zip": z, "arc": arc, "folder": folder, "files": len(files),
+                "bytes": size, "easyflash": ef_note, "ef_fits": used <= cap and n <= nmax}
+
+    def write_crt(self, out_dir):
+        """The EasyFlash cartridge (.crt) -> its path; raises easyflash.TooBig."""
+        from . import easyflash as EF
+        files = self.build() if not self.files else self.files
+        title = self.pr.doc.get("title", "ADVENTURE")
+        crt, info = EF.make_crt(files, title, self.symbols)
+        base = re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_") or "adventure"
+        os.makedirs(out_dir, exist_ok=True)
+        path = os.path.join(out_dir, base + ".crt")
+        open(path, "wb").write(crt)
+        self.log("EasyFlash cartridge: %s (%d KB of %d KB, %d banks)" % (path, info["used"] // 1024,
+                                                                        info["capacity"] // 1024, info["banks"]))
+        info["crt"] = path
+        return info
+
+
+def build(pr, out_dir=None, log=print):
+    out_dir = out_dir or pr.p("build")
+    b = Builder(pr, log)
+    b.build()
+    return b.write(out_dir), b
