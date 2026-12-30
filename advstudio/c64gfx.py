@@ -226,10 +226,11 @@ def render_slot(tex, lx, d, side, near=0.5):
     (x0, z0), (x1, z1) = slot_quad(lx, d, side)
     th, tw = len(tex), len(tex[0])
     out = [[None] * VIEW for _ in range(VIEW)]
-    # sample per screen column: find wall parameter u where the ray through the column hits the wall
-    for sx in range(VIEW):
-        # ray direction for this column
-        rx = (sx + 0.5 - VIEW / 2) / F
+    # sample per multicolour pixel (two screen columns wide: the C64 shows nothing finer), at its
+    # middle, so each wide pixel has one top and one bottom and a sloping edge steps evenly
+    for sx in range(0, VIEW, 2):
+        # ray direction for this pixel
+        rx = (sx + 1.0 - VIEW / 2) / F
         # wall line: P = A + u (B - A); ray: (rx*t, t)
         ax, az, bx, bz = x0, z0, x1, z1
         dx, dz = bx - ax, bz - az
@@ -249,7 +250,7 @@ def render_slot(tex, lx, d, side, near=0.5):
         for sy in range(y0, y1):
             v = (sy + 0.5 - top) / (bot - top)
             if 0 <= v < 1:
-                out[sy][sx] = tex[min(th - 1, int(v * th))][tx]
+                out[sy][sx] = out[sy][sx + 1] = tex[min(th - 1, int(v * th))][tx]
     return out
 
 
