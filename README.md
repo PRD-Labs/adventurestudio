@@ -32,8 +32,10 @@ world has its own rules:
 - **Dungeon tricks.** Spinners, slime slides, riddles with more than one right answer.
 - **Characters that travel.** Leave them in a tavern, pick them up in the next adventure. Bury
   the fallen, and dig them up again if someone brought a shovel.
-- **Art the way it was done.** 88 x 88 pictures, wall sets and combat icons in the Gold Box
-  formats, with an editor that keeps you inside the C64's colour rules as you draw.
+- **Art the way it was done.** 88 x 88 pictures, wall sets and combat icons laid out like the
+  C64 Gold Box games' (the studio's own code, written to the same layout - so art from your own
+  cartridges drops straight in), with an editor that keeps you inside the C64's colour rules as
+  you draw.
 
 You don't need a C64 to start: the studio has its own emulator, a tester's panel that can jump
 the party anywhere, and a checker that tells you which event nobody can reach. When you're ready,
@@ -918,12 +920,13 @@ joining, item treasure, tavern tales ...) keep their text and are listed in
 
 ## The C64 game
 
-### Graphics: the Gold Box standard
+### Graphics: like the Gold Box games
 
-The engine uses the picture formats of SSI's C64 Gold Box games:
+The engine's pictures are laid out like those of SSI's C64 Gold Box games - the same sizes and
+cells, drawn by the studio's own code (none of the games' code is used):
 
 * **3D view and pictures:** 88 x 88 multicolour characters, a colour of its own for every 8 x 8
-  cell on top of the colours the picture shares - the format of the games' event pictures, so
+  cell on top of the colours the picture shares - the layout of the games' event pictures, so
   pictures taken from a cartridge show exactly as they do in the game. A cell may also be hi-res.
 * **Walls:** either a texture you draw, put in perspective by the compiler (with a backdrop of
   sky / ceiling and ground / floor behind it), or a wall set taken from a Gold Box game, whose own

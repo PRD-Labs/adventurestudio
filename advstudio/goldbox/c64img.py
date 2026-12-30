@@ -11,7 +11,8 @@ Commodore-native image formats for the image editors (in addition to PNG/GIF/BMP
 
 Koala/Art Studio pictures are 320x200; a Gold Box image is placed in the top-left corner (cell
 aligned) so its cells survive the trip unchanged.  Any picture (also from other C64 painters or a
-modern image) can be loaded; the editor then re-encodes it to the Gold Box format.
+modern image) can be loaded; the editor then re-encodes it to the studio's picture layout
+(the same layout as the Gold Box games' pictures; no Gold Box code is involved).
 """
 import numpy as np
 from PIL import Image
