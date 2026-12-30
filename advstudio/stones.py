@@ -33,7 +33,7 @@ DEFAULT = [
 ]
 assert len(DEFAULT) == N and all(len(s) <= MAX for s in DEFAULT)
 RECORD = MAX + 1
-AT = 0xC700                      # where the engine loads them (engine/grave.s STONES)
+AT = 0x5000                      # where the engine loads them (engine/grave.s STONES)
 
 
 def lines(doc):

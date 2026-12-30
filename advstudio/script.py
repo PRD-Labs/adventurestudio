@@ -55,6 +55,9 @@ Statements
     basket buy                          pay for everything in the basket at once (results as
                                         trade buy); the basket is emptied either way
     basket empty                        put it all back
+    sell list ITEM = 7s 6d; ITEM = 1s   (shops) the party sells: a screen of what they carry of
+                                        these, lettered, at these prices; a letter sells one
+                                        (the till pays, as trade sell), X goes back
     fight 3 Orc, 1 Ogre Chief           tactical combat; then  if won / if fled
     damage party 2d6   /   damage someone 1d4+1
     heal party   /   heal party 10
@@ -128,7 +131,7 @@ OP = {"end": 0, "say": 1, "pause": 2, "clear": 3, "pic": 4, "menu": 5, "jmp": 6,
       "detect": 46, "tavern": 47, "graveyard": 48, "raise": 49,
       "check": 50, "sayw": 51, "isclass": 52, "searched": 53, "heavy": 54,
       "move": 55, "light": 56, "ask": 57, "answer": 58,
-      "rumour": 59, "basket": 60}
+      "rumour": 59, "basket": 60, "sellmode": 61}
 ATTRS = {"strength": 15, "str": 15, "dexterity": 16, "dex": 16, "constitution": 17, "con": 17}
 CHECK_WHO = {"": 0, "best": 0, "each": 1, "everyone": 1, "all": 1, "one": 2, "pick": 2, "chosen": 2}
 CMP = {"=": 0, "==": 0, "is": 0, "!=": 1, "<>": 1, "<": 2, ">": 3, "<=": 4, ">=": 5}
@@ -605,6 +608,21 @@ class Compiler:
             self.code.append(OP["shopsells" if m.group(1).lower() == "buy" else "shopbuys"])
             self.code.append(self.look("item", m.group(2), n))
             self.emit16(pence)
+        elif kw == "sell" and re.match(r"list\b", r, re.I):   # (shops) what the shop buys, at what
+            body = r[4:].strip()                      # price: the party picks from what they carry
+            pairs = [p.strip() for p in body.split(";") if p.strip()]
+            if not pairs or len(pairs) > 255:
+                raise ScriptError(n, "write: sell list ITEM = 7s 6d; ITEM = 1s ...")
+            self.code += bytes([OP["sellmode"], len(pairs)])
+            for pp in pairs:
+                m = re.match(r"(.+?)\s*=\s*(.+)$", pp)
+                if not m:
+                    raise ScriptError(n, "write: sell list ITEM = 7s 6d; ITEM = 1s ...")
+                pence = self.money(m.group(2), n)
+                if pence > 65535:
+                    raise ScriptError(n, "prices go up to £273 1s 3d")
+                self.code.append(self.look("item", m.group(1), n))
+                self.emit16(pence)
         elif kw == "basket":                          # (shops) several things bought at once
             m = re.match(r"add\s+(.+?)\s+for\s+(.+)$", r, re.I)
             if m:

@@ -203,8 +203,9 @@ shop with one line:
 
 In the game the wares are listed in the text window, numbered, a page at a time: the number keys
 put a ware in the **basket** (up to 8 things, as long as the party has room to carry them), M
-turns the page, B switches between buying and selling (the shop buys back what it sells, from the
-pack), L leaves - and the party pays for the whole basket at once on the way out. One bigger sum
+turns the page, S sells (if the shop buys: a screen of what the party carries that the shop
+deals in, lettered, at the shop's price - a letter sells one, X goes back), L leaves - and the
+party pays for the whole basket at once on the way out. One bigger sum
 means bigger coins and notes come out of the purse, and the till gives the change; if the party
 can't or won't pay, it all goes back on the shelf and they stay in the shop. Every shop has a **till** (*Cash in the
 till*, £5 to start with): what the party pays goes into it, change comes out of it, and the shop
@@ -288,7 +289,8 @@ for 7s 6d`, then `if result 1` (done), `0` (not paid / the party hasn't got it),
 can't pay), `3` (nobody has room to carry it). A basket does the same for several things: `basket
 add ITEM for 15s` (`result 1` in, `3` no room for it, `4` the basket is full), `basket buy` (one
 payment for everything, results as `trade buy`; the basket is emptied either way), `basket empty`.
-`give notes 3 £5` and `give note £1` give the party notes.
+`sell list Dagger = 1s; Shield = 5s` shows the party what they carry of those, at those prices,
+to sell (what a shop's S does). `give notes 3 £5` and `give note £1` give the party notes.
 
 Projects made before this keep working: their gold pieces become shillings.
 

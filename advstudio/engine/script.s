@@ -35,7 +35,7 @@ script:
         bcc @next               ; carry set = end of the event
 @end:   rts
 
-NOPS = 61
+NOPS = 62
 optab:
         .word op_end, op_say, op_pause, op_clear, op_pic, op_menu, op_jmp, op_jz
         .word op_jnz, op_setf, op_clrf, op_testf, op_setv, op_addv, op_cmpv, op_goldp
@@ -43,7 +43,7 @@ optab:
         .word op_heal, op_random, op_not, op_xp, op_block, op_rest, op_endgame, op_chance
         .word op_cmpgold, op_call, op_ret, op_setreg, op_till, op_shopsells, op_shopbuys
         .word op_feed, op_pass, op_hungry, op_cmphour, op_itemto, op_bank, op_notes, op_detect
-        .word op_tavern, op_graveyard, op_raise, op_check, op_sayw, op_isclass, op_searched, op_heavy, op_move, op_light, op_ask, op_answer, op_rumour, op_basket
+        .word op_tavern, op_graveyard, op_raise, op_check, op_sayw, op_isclass, op_searched, op_heavy, op_move, op_light, op_ask, op_answer, op_rumour, op_basket, op_sellmode
 
 op_end:
         sec

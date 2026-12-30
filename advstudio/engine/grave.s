@@ -26,7 +26,8 @@ gv_pg   = $b143                 ; first grave on show
 gv_l    = $b144                 ; 10: the graves on show
 gv_k    = $b14e
 C_GREY  = 12
-STONES  = $c700                 ; 22 x 39: the words (file STONES, from the studio)
+STONES  = PICBUF                ; 22 x 39 = 858: the words (file STONES, from the studio), in the
+                                ; picture buffer ($5000: only a picture's way in to the view window)
 
 ; p3 = grave A
 gptr:   sta gv_e
@@ -274,7 +275,7 @@ graveyard:
 @e:     sta STONES,x            ; (none: blank stones)
         sta STONES+256,x
         sta STONES+512,x
-        sta STONES+768,x
+        sta STONES+602,x        ; (858 bytes in all)
         inx
         bne @e
 @st:    jsr gload

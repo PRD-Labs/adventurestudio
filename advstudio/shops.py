@@ -105,21 +105,15 @@ def shop_script(shop, items, number=0):
     emit("        pause")
     emit("    end")
     emit("end")
-    if buys:
-        emit("sub sold")
-        emit("    if result 1")
-        emit('        say "BOUGHT FROM YOU."')
-        emit("    end")
-        emit("    if result 0")
-        emit('        say "YOU HAVEN\'T GOT ONE."')
-        emit("    end")
-        emit("    if result 2")
-        emit('        say "I HAVEN\'T THE MONEY FOR THAT."')
-        emit("    end")
-        emit("    if result 3")
-        emit('        say "SUIT YOURSELF. KEEP IT, THEN."')
-        emit("    end")
-        emit("    pause")
+    if buys:                                          # (selling: the shop's list, one copy)
+        from .money import fmt as _f
+        emit("sub sell")
+        seen, sl = set(), []
+        for nm, pr in wares:                          # (each item once)
+            if nm.lower() not in seen:
+                seen.add(nm.lower())
+                sl.append("%s = %s" % (nm, _f(pr * pct // 100)))
+        emit("    sell list " + "; ".join(sl))
         emit("end")
     for k, rows in enumerate(buy_pages):
         if rows:
@@ -128,58 +122,32 @@ def shop_script(shop, items, number=0):
             emit("end")
     emit("till %d" % number)
     emit("counter shop page = 1")
-    emit("counter shop selling = 0")
     emit("counter shop basket = 0")
     emit("basket empty")
     emit("while gold >= 0")
 
-    if buys:                                          # (Sell / Buy: one copy)
-        emit("sub swap")
-        emit("    if counter shop selling = 0")
-        emit("        counter shop selling = 1")
-        emit("    else")
-        emit("        counter shop selling = 0")
-        emit("    end")
-        emit("    counter shop page = 1")
-        emit("end")
     from .money import fmt
 
     def page(k, rows, n_pages):
-        """One page of wares: bought from it (into the basket) or, if the shop buys, sold to it."""
+        """One page of wares, bought from it into the basket (and Sell, if the shop buys)."""
         ind = "        "
         emit("    if counter shop page = %d" % (k + 1))
         emit(ind + "clear")
         suffix = "  (%d/%d)" % (k + 1, n_pages) if n_pages > 1 else ""
         opts = ['"%d"' % (i + 1) for i in range(len(rows))]
         tail = (['"More"'] if n_pages > 1 else []) + ['"Leave"']
-        if buys:
-            emit(ind + "if counter shop selling = 0")
-            emit(ind + '    say "%s"' % _q(title + suffix))
-            emit(ind + "else")
-            emit(ind + '    say "%s"' % _q(title + " - WE BUY AT %d%%" % pct + suffix))
-            emit(ind + "end")
-        else:
-            emit(ind + 'say "%s"' % _q(title + suffix))
+        emit(ind + 'say "%s"' % _q(title + suffix))
         if rows:
             emit(ind + "call list %d" % (k + 1))
         else:
             emit(ind + 'say "NOTHING FOR SALE TODAY."')
-        emit(ind + "choose " + " ".join(opts + (['"Buy/Sell"'] if buys else []) + tail))
+        emit(ind + "choose " + " ".join(opts + (['"Sell"'] if buys else []) + tail))
         for i, (nm, pr) in enumerate(rows):
             emit(ind + "if choice %d" % (i + 1))
-            if buys:
-                emit(ind + "    if counter shop selling = 0")
-                emit(ind + "        basket add %s for %s" % (nm, fmt(pr)))
-                emit(ind + "        call picked")
-                emit(ind + "    else")
-                emit(ind + "        trade sell %s for %s" % (nm, fmt(pr * pct // 100)))
-                emit(ind + "        call sold")
-                emit(ind + "    end")
-            else:
-                emit(ind + "    basket add %s for %s" % (nm, fmt(pr)))
-                emit(ind + "    call picked")
+            emit(ind + "    basket add %s for %s" % (nm, fmt(pr)))
+            emit(ind + "    call picked")
             emit(ind + "end")
-        extra = (["Swap"] if buys else []) + (["More"] if n_pages > 1 else []) + ["Leave"]
+        extra = (["Sell"] if buys else []) + (["More"] if n_pages > 1 else []) + ["Leave"]
         for j, e in enumerate(extra):
             emit(ind + "if choice %d" % (len(rows) + j + 1))
             if e == "Leave":
@@ -191,7 +159,7 @@ def shop_script(shop, items, number=0):
                 emit(ind + "    counter shop page = %d" % (1 if k + 1 >= n_pages else k + 2))
                 emit(ind + "    next")
             else:
-                emit(ind + "    call swap")
+                emit(ind + "    call sell")         # (sell.s: what the party has of it, at the shop's price)
                 emit(ind + "    next")
             emit(ind + "end")
         emit("    end")

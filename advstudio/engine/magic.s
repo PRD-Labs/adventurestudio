@@ -1283,6 +1283,9 @@ tavrun: sta @go+1
         .word WALLB
 @r:     clc
         rts
+op_sellmode:                    ; a shop buying from the party: sell.s, in the tavern overlay
+        lda #$15
+        bne tavrun
 op_graveyard:                   ; the shovel's item number (0: none)
         jsr fetch
         sta TVTYPE
