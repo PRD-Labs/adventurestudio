@@ -35,7 +35,7 @@ def sc_text(b):
 
 class Tester:
     def __init__(self, disk, builder, cart=None, seed=None, reu=False, disks1541=None, reu_all=False,
-                 swap_by_itself=True):
+                 swap_by_itself=True, reu_size=128 * 1024):
         """disks1541: the folders of a set of 1541 disks (disk1541/1, 2, ...): started with BOOT
         from disk 1, and each "INSERT DISK n" answered with that disk (swaps counts them)."""
         import random
@@ -52,8 +52,8 @@ class Tester:
             self.emu.attach_easyflash(cart["flash"])
             self.emu.boot_easyflash(cart["coldstart"])
             self.emu.keyq.append(13)           # (its drive question: drive 8, the test drive)
-        elif reu:                              # the REU start (file REU), with a 128K REU
-            self.emu.attach_reu(128 * 1024)
+        elif reu:                              # the REU start (file REU), with an REU (reu_size)
+            self.emu.attach_reu(reu_size)
             self.emu.boot("BOOT" if disks1541 else "REU")
             self.emu.keyq.append(65 if reu_all else 13)    # (its question: A everything now, RETURN
         elif disks1541:                                    #  each file when it's needed)

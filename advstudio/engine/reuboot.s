@@ -4,7 +4,8 @@
 ;  and a copy goes into the REU; every time after, it comes from the REU at once.
 ;  Only the game's own files are kept - their names are in the directory this program puts at
 ;  the start of the REU; the files the game writes (saved games, the tavern, the graveyard)
-;  always go to and from the drive.  At most 128K of the REU is used, so any REU will do.
+;  always go to and from the drive.  The REU's size is measured first (a 1700's 128K up to
+;  16 MB): the files are kept until it's full, and any that don't fit come from the drive.
 ;  Without an REU this program just starts the game from the drive, as GAME does.
 ;  The resident loader lives where the game never goes: $0118-$017f (the stack page's unused
 ;  bottom), $0200-$0258 (the BASIC input buffer) and $02a7-$02ff; a directory entry is fetched
@@ -48,8 +49,26 @@ boot:   lda #<t_hello           ; ($080d)
         jsr prt
         lda #0
         beq last
-@reu:   lda #<t_reu
+@reu:   jsr sizereu             ; how big: rbanks (64K banks)
+        lda #<t_reu
         ldy #>t_reu
+        jsr prt
+        lda rbanks              ; its size in K (255 banks: 16 MB, all of it shown)
+        ldx #0
+        cmp #255
+        bne @sz
+        lda #0
+        inx
+@sz:    sta $fb
+        stx $fc
+        ldx #6
+@k:     asl $fb
+        rol $fc
+        dex
+        bne @k
+        jsr prdec
+        lda #<t_reu2
+        ldy #>t_reu2
         jsr prt
         ldx #0                  ; the resident loader into place
 @p1:    lda IMG1,x
@@ -69,6 +88,8 @@ boot:   lda #<t_hello           ; ($080d)
         inx
         cpx #IMG3N
         bne @p3
+        lda rbanks              ; (the resident loader keeps files up to the REU's end)
+        sta capimm
         lda #0                  ; the REU's first free byte: after the directory
         sta rfree+2
         lda #<((DIRN+1)*DIRLEN)
@@ -178,8 +199,18 @@ askall: lda #<t_ask
         bcc @c
         inc rfree+2
 @c:     lda rfree+2
-        cmp #2                  ; (past 128K: it stays on the drive)
-        bcs @nx
+        cmp rbanks              ; (past the REU's end: it stays on the drive - and the room
+        bcc @kp                 ;  it would have taken stays free for the files after it)
+        ldy #17
+        ldx #0
+@u:     lda ($fd),y
+        sta rfree,x
+        iny
+        inx
+        cpx #3
+        bne @u
+        jmp @nx
+@kp:
         ldy #16                 ; kept
         lda #1
         sta ($fd),y
@@ -217,6 +248,78 @@ probeio:
         sta REUC+1
         rts
 
+; the REU's size: a byte to each 64K bank from the top down (a smaller REU wraps round, so
+; bank k ends up holding k), then read back from the bottom up - the first bank that doesn't
+; hold its own number is the size -> rbanks (255 for 16 MB)
+sizereu:
+        ldx #255
+@w:     stx probe
+        lda #STASH
+        jsr probeb
+        dex
+        cpx #255
+        bne @w
+        ldx #0
+@r:     lda #FETCH
+        jsr probeb
+        cpx probe
+        bne @e
+        inx
+        bne @r
+        dex
+@e:     stx rbanks
+        rts
+probeb: pha                     ; A the command, for probe and bank X of the REU
+        lda #<probe
+        sta REUC+2
+        lda #>probe
+        sta REUC+3
+        lda #0
+        sta REUC+4
+        sta REUC+5
+        sta REUC+8
+        stx REUC+6
+        lda #1
+        sta REUC+7
+        pla
+        sta REUC+1
+        rts
+rbanks: .byte 2
+
+; $fb/$fc in decimal
+prdec:  ldy #0                  ; (no leading zeros)
+        sty $fd
+@d:     ldx #0
+@s:     lda $fb
+        sec
+        sbc dlo,y
+        pha
+        lda $fc
+        sbc dhi,y
+        bcc @p
+        sta $fc
+        pla
+        sta $fb
+        inx
+        bne @s
+@p:     pla
+        txa
+        bne @o
+        lda $fd
+        bne @o
+        cpy #4
+        bne @n
+@o:     txa
+        ora #$30
+        jsr CHROUT
+        inc $fd
+@n:     iny
+        cpy #5
+        bne @d
+        rts
+dlo:    .byte <10000, <1000, <100, <10, <1
+dhi:    .byte >10000, >1000, >100, >10, >1
+
 prt:    sta $fb
         sty $fc
         ldy #0
@@ -231,7 +334,9 @@ probe:  .byte 0
 t_hello: .byte 147
         .text "STARTING WITH AN REU..."
         .byte 13, 0
-t_reu:  .text "REU FOUND: FILES ARE KEPT IN IT."
+t_reu:  .text "REU FOUND: "
+        .byte 0
+t_reu2: .text "K. FILES ARE KEPT IN IT."
         .byte 13, 0
 t_noreu: .text "NO REU FOUND: THE GAME RUNS FROM THE DRIVE."
         .byte 13, 0
@@ -340,7 +445,8 @@ fill:   lda ldst
         bcc @b
         inc rfree+2
 @b:     lda rfree+2
-        cmp #2                  ; past 128K: it stays on the drive
+capimm  = *+1
+        cmp #2                  ; past the REU's end (set by the boot): it stays on the drive
         bcc keep
 @ok:    clc
 @r:     rts

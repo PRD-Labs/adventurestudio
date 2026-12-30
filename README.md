@@ -1151,8 +1151,11 @@ that part, then runs the REU start as usual. The engine itself is unchanged. The
 calls whatever those vectors held before, so JiffyDOS and fast-loader cartridges still speed up
 the loading.
 
-With an REU, **A** at the REU start's question loads every file from every disk at the start: it
-asks for each disk once, and after that only saving touches the drive.
+With an REU, **A** at the REU start's question loads every file from every disk at the start,
+asking for each disk once. If the whole adventure fits in the REU, nothing asks for a disk again
+and only saving touches the drive. A 512K 1750 holds most multi-disk adventures, and a 1 MB or
+larger REU holds even an eight-disk set. If it doesn't all fit, the files that don't fit come from
+their disks as usual.
 
 An SD2IEC with a swap list, a 1571, an Ultimate or a Pi1541 all take the same images. *From
 1541 disks* on the compile screen test-plays the set in the studio, with a button for each disk
@@ -1168,8 +1171,11 @@ first: **A** loads every one of the game's own files into the REU straight away 
 no drive waits after that), **RETURN** keeps a copy of each file the first time the game loads
 it. Either way, from then on it comes straight from the REU: towns, dungeons, pictures, wall
 sets and the parts of the engine come back at once instead of from the drive. Saved games, the taverns and the graveyard are always written
-to and read from the drive, so nothing is lost when the power goes off. Only 128K of the REU is
-used, so any REU will do; without one, REU simply starts the game from the drive, as GAME does.
+to and read from the drive, so nothing is lost when the power goes off. The REU start measures
+the REU first and says how big it is (REU FOUND: 512K): a 1700's 128K, a 1764's 256K, a 1750's
+512K, or an Ultimate's or a 1541U's up to 16 MB. Files are kept until it is full, and any that
+don't fit are loaded from the drive as usual, so any REU will do and a bigger one keeps more.
+Without one, REU simply starts the game from the drive, as GAME does.
 It is the same engine and the same adventure - the REU start puts a small loader beside it - so
 players choose: GAME for any C64, REU for one with an expansion. The EasyFlash cartridge has no
 REU start: the cartridge and an REU can't share the expansion port, and the cartridge is quick

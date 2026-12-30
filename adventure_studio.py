@@ -5162,9 +5162,10 @@ HELP_CMD = """HOW TO PLAY IT
             first file of disk 1).  A bigger adventure is spread over several disks: the game
             asks for the one it needs ("INSERT DISK 2, THEN PRESS A KEY") and saves on disk 1.
   WITH AN REU (disk, CMD HD, SD2IEC, VICE - not the cartridge): LOAD"REU",<device> and RUN
-            instead.  The same game, keeping its files in the REU (1700, 1764, 1750 or bigger;
-            128K is used): it asks whether to load them all now (A) or each one the first time
-            it's needed (RETURN).  Without an REU it simply starts the game from the drive.
+            instead.  The same game, keeping its files in the REU (1700, 1764, 1750 or bigger:
+            it measures the REU and fills it; files that don't fit come from the drive): it asks
+            whether to load them all now (A) or each one the first time it's needed (RETURN).
+            Without an REU it simply starts the game from the drive.
   VICE:     attach the .d81 to drive 8 (1581) or a CMD HD image, then LOAD"GAME",8  RUN.
   SD2IEC:   copy the files to a folder;  LOAD"GAME",8  RUN.
 Saved games are written to the same drive (files S + the adventure's id: one save disk can
