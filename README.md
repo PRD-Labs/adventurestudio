@@ -895,10 +895,11 @@ partition: `LOAD"GAME",8` / `RUN`), a zip and a folder (SD2IEC: copy the folder'
 
 Every disk build - the ARC package, the .d81, the files - also has a second way to start the
 same game: **`LOAD"REU",<device>` and `RUN`** instead of `LOAD"GAME"`. With a RAM Expansion
-Unit plugged in (a 1700, 1764 or 1750, an Ultimate's or a 1541U's REU, or VICE's), the game
-keeps a copy of every one of its own files the first time it loads one, and after that takes it
-straight from the REU: towns, dungeons, pictures, wall sets and the parts of the engine come back
-at once instead of from the drive. Saved games, the taverns and the graveyard are always written
+Unit plugged in (a 1700, 1764 or 1750, an Ultimate's or a 1541U's REU, or VICE's), it asks
+first: **A** loads every one of the game's own files into the REU straight away (a dot for each;
+no drive waits after that), **RETURN** keeps a copy of each file the first time the game loads
+it. Either way, from then on it comes straight from the REU: towns, dungeons, pictures, wall
+sets and the parts of the engine come back at once instead of from the drive. Saved games, the taverns and the graveyard are always written
 to and read from the drive, so nothing is lost when the power goes off. Only 128K of the REU is
 used, so any REU will do; without one, REU simply starts the game from the drive, as GAME does.
 It is the same engine and the same adventure - the REU start puts a small loader beside it - so

@@ -4470,9 +4470,9 @@ HELP_CMD = """HOW TO PLAY IT
             the 1 MB the game takes.
   1581:     write the .d81 to a disk;  LOAD"GAME",8  RUN.
   WITH AN REU (disk, CMD HD, SD2IEC, VICE - not the cartridge): LOAD"REU",<device> and RUN
-            instead.  The same game, keeping a copy of every file it loads in the REU (1700, 1764,
-            1750 or bigger; 128K is used), so places, pictures and walls already seen come back at
-            once.  Without an REU it simply starts the game from the drive.
+            instead.  The same game, keeping its files in the REU (1700, 1764, 1750 or bigger;
+            128K is used): it asks whether to load them all now (A) or each one the first time
+            it's needed (RETURN).  Without an REU it simply starts the game from the drive.
   VICE:     attach the .d81 to drive 8 (1581) or a CMD HD image, then LOAD"GAME",8  RUN.
   SD2IEC:   copy the files to a folder;  LOAD"GAME",8  RUN.
 Saved games are written to the same drive (file SAVE)."""

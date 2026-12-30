@@ -12,6 +12,7 @@ class Player:
         if self.REU:
             self.e.attach_reu(128 * 1024)
             self.e.boot("REU")
+            self.e.keyq.append(13)
         else:
             self.e.boot()
         self.e.run(50_000_000)

@@ -46,6 +46,7 @@ class Tester:
         elif reu:                              # the REU start (file REU), with a 128K REU
             self.emu.attach_reu(128 * 1024)
             self.emu.boot("REU")
+            self.emu.keyq.append(13)           # (its question: each file when it's needed)
         else:
             self.emu.boot()
         self.maps = list(self.pr.maps)

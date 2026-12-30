@@ -923,8 +923,11 @@ class Builder:
         for n in names:                        # name[16] cached REU address[3] length[2] -[2]
             d += n.encode("latin-1")[:16].ljust(16, b"\0") + bytes(8)
         out += d + bytes(24)
-        if 0x0801 + len(out) > 0xC000:
+        if 0x0801 + len(out) > 0x8000:
             raise BuildError(["too many files for the REU start's directory"])
+        big = [n for n in names if len(files[n]) - 2 > 0x5000]
+        if big:                                # ("load everything now" reads each to $8000-$CFFF)
+            raise BuildError(["%s is too big for the REU start (20K at most)" % ", ".join(big)])
         return prg(0x0801, bytes(out))
 
     def write(self, out_dir):

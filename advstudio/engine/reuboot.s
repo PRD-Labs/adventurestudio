@@ -16,9 +16,9 @@ REUC    = $df00                 ; +1 command, +2/3 C64 address, +4/5/6 REU addre
 STASH   = $90                   ; C64 -> REU, at once
 FETCH   = $91                   ; REU -> C64, at once
 EBUF    = $0100                 ; a directory entry, fetched
-ldst    = $03f2                 ; 2  where the file goes
-ent     = $03f4                 ; 2  the entry's place in the REU
-rfree   = $03f6                 ; 3  the REU's first free byte
+ldst    = $02f9                 ; 2  where the file goes        (the end of $02a7-$02ff: the
+ent     = $02fb                 ; 2  the entry's place in the REU   game's GAME6 fills $0334-$03ff,
+rfree   = $02fd                 ; 3  the REU's first free byte      so nothing of ours goes there)
 DIRLEN  = 24                    ; name[16] cached[1] REU address[3] length[2] -[2]
 CHROUT  = $ffd2
 
@@ -69,6 +69,13 @@ boot:   lda #<t_hello           ; ($080d)
         inx
         cpx #IMG3N
         bne @p3
+        lda #0                  ; the REU's first free byte: after the directory
+        sta rfree+2
+        lda #<((DIRN+1)*DIRLEN)
+        sta rfree
+        lda #>((DIRN+1)*DIRLEN)
+        sta rfree+1
+        jsr askall              ; everything now, or each file when it's first needed?
         lda #<RDIR              ; the directory -> the start of the REU
         sta REUC+2
         lda #>RDIR
@@ -77,13 +84,10 @@ boot:   lda #<t_hello           ; ($080d)
         sta REUC+4
         sta REUC+5
         sta REUC+6
-        sta rfree+2
         lda #<((DIRN+1)*DIRLEN)
         sta REUC+7
-        sta rfree
         lda #>((DIRN+1)*DIRLEN)
         sta REUC+8
-        sta rfree+1
         lda #STASH
         sta REUC+1
         lda #1
@@ -96,6 +100,107 @@ last:   pha                     ; the last steps from $c000: GAME goes over this
         pla
         sta useit
         jmp lastgo
+
+; the player's choice: A - every one of the game's files into the REU now (each from the
+; drive to BUF, then stashed, its entry in RDIR marked - RDIR goes to the REU after this);
+; RETURN - each file the first time the game needs it.  (The engine isn't in memory yet,
+; so this loads through the KERNAL itself.)
+BUF     = $8000                 ; (free until GAME starts; files are at most 20K - the studio checks)
+GETIN   = $ffe4
+askall: lda #<t_ask
+        ldy #>t_ask
+        jsr prt
+@k:     jsr GETIN
+        beq @k
+        cmp #13
+        beq @r
+        cmp #'A'
+        bne @k
+        lda #<t_all
+        ldy #>t_all
+        jsr prt
+        lda #<RDIR
+        sta $fd
+        lda #>RDIR
+        sta $fe
+@f:     ldy #0
+        lda ($fd),y
+        beq @done
+@n:     lda ($fd),y             ; the name's length
+        beq @l
+        iny
+        cpy #16
+        bne @n
+@l:     tya
+        ldx $fd
+        ldy $fe
+        jsr $ffbd               ; SETNAM
+        lda #1
+        ldx $ba
+        ldy #0
+        jsr $ffba               ; SETLFS (to the address given)
+        lda #0
+        ldx #<BUF
+        ldy #>BUF
+        jsr $ffd5               ; LOAD -> X/Y its end
+        bcs @nx
+        stx $fb                 ; its length (end - BUF) -> the entry (+20)
+        sty $fc
+        sec
+        lda $fb
+        sbc #<BUF
+        ldy #20
+        sta ($fd),y
+        sta REUC+7
+        lda $fc
+        sbc #>BUF
+        iny
+        sta ($fd),y
+        sta REUC+8
+        ldy #17                 ; its place in the REU -> the entry (+17)
+        ldx #0
+@a:     lda rfree,x
+        sta ($fd),y
+        sta REUC+4,x
+        iny
+        inx
+        cpx #3
+        bne @a
+        clc                     ; rfree += its length
+        ldy #20
+        lda rfree
+        adc ($fd),y
+        sta rfree
+        iny
+        lda rfree+1
+        adc ($fd),y
+        sta rfree+1
+        bcc @c
+        inc rfree+2
+@c:     lda rfree+2
+        cmp #2                  ; (past 128K: it stays on the drive)
+        bcs @nx
+        ldy #16                 ; kept
+        lda #1
+        sta ($fd),y
+        lda #<BUF
+        sta REUC+2
+        lda #>BUF
+        sta REUC+3
+        lda #STASH
+        jsr cmd
+        lda #'.'
+        jsr CHROUT
+@nx:    lda $fd
+        clc
+        adc #DIRLEN
+        sta $fd
+        bcc @f
+        inc $fe
+        bne @f
+@done:  lda #13
+        jsr CHROUT
+@r:     rts
 
 probeio:
         ldx #<probe
@@ -130,6 +235,14 @@ t_reu:  .text "REU FOUND: FILES ARE KEPT IN IT."
         .byte 13, 0
 t_noreu: .text "NO REU FOUND: THE GAME RUNS FROM THE DRIVE."
         .byte 13, 0
+t_ask:  .byte 13
+        .text "A      - LOAD EVERYTHING INTO IT NOW"
+        .byte 13
+        .text "RETURN - EACH FILE WHEN IT'S NEEDED"
+        .byte 13, 0
+t_all:  .byte 13
+        .text "LOADING"
+        .byte 0
 
 boot_end:
 
@@ -232,7 +345,7 @@ fill:   lda ldst
 @ok:    clc
 @r:     rts
 part2_end:
-        .assert part2_end <= $0300, "the REU loader's second part is too big"
+        .assert part2_end <= ldst, "the REU loader's second part is too big"
 
         .org $0118
 ; X = the command, for the file at ldst and the REU address / length in the entry
