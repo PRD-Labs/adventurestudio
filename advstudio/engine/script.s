@@ -1052,9 +1052,9 @@ op_check:
         sta t10                 ; the best so far
         lda #255
         sta ck_who
-        lda ck_how
+        lda ck_how              ; (2 one the player picks tries; 3 the player just picks: pick someone)
         cmp #2
-        bne @best
+        bcc @best
         jsr sayi
         .word txt_whotry
 @k:     jsr getkey
@@ -1092,6 +1092,9 @@ op_check:
         bne @tot
 @one:   ldx ck_who
         bmi @tot
+        lda ck_how
+        cmp #3
+        beq @tot
         jsr ckroll
 @tot:   lda S_VARS+61
         bne @r

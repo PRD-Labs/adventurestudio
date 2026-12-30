@@ -104,7 +104,7 @@ txt_dropit: .scr "DROP IT FOR GOOD (Y/N)?"
         .byte $ff
 txt_cantuse:.scr "THAT CAN'T BE WORN BY THIS ONE."
             .byte $ff
-txt_whotry: .scr "WHO TRIES (1-6)?"
+txt_whotry: .scr "WHO (1-6)?"
             .byte $ff
 txt_fallen: .scr "THE PARTY HAS FALLEN. TO THE GRAVEYARD THEY GO."
             .byte $ff

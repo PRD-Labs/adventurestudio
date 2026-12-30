@@ -755,7 +755,7 @@ Scripts can test the characters' abilities:
 ```
 check strength 22               the party's strongest tries
 check dexterity 20 each         everyone standing tries
-check constitution 21 one       the player picks who tries (WHO TRIES (1-6)?)
+check constitution 21 one       the player picks who tries (WHO (1-6)?)
 check charisma 25               the party's smoothest talker tries
 check intelligence 22 one       the player picks who works it out
 ```
@@ -769,6 +769,20 @@ Afterwards:
 * `{who}` in a `say` text is the name of who tried (for `each`, the first who failed):
   `say "{who} heaves the door open."`
 * `damage failed 1d6` hurts everyone who failed, `damage who 1d4` the one who tried.
+
+**The player picks someone** - no roll, just a choice, for whatever comes next:
+
+```
+say "A GOLDEN CUP OF DARK WINE."
+pick someone "WHO DRINKS?"
+say "{who} DRINKS. IT BURNS!"
+afflict who poison
+damage who 1d2
+```
+
+`pick someone` (an optional question in quotes is said first) asks WHO (1-6)? and takes only a
+standing character. Then `{who}` is their name, and `damage who`, `afflict who`, `cure who`
+act on them - where `someone` alone would pick at random.
 
 **Insert** in the event editor has three ready-made checks (a stuck door, a dart trap, a river
 crossing).

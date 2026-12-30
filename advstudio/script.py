@@ -114,6 +114,8 @@ Statements
                                         count as failed:  damage failed 1d4,  {who}
     if searched                         the party searched the square (L) rather than stepped onto
                                         it - for an event that happens on both
+    pick someone ["WHO DRINKS?"]        the player picks a standing character (1-6); then {who},
+                                        damage who 1d4, afflict who poison, cure who
     sub NAME ... end   /   call NAME    a part of the script used from several places (return
                                         leaves it early)
 Loops (closed with `end`; `break` leaves the loop, `next` goes round again at once):
@@ -584,6 +586,13 @@ class Compiler:
             if tl is not None and name not in tl:
                 tl.append(name)
             self.code += bytes([OP["tavern"], len(name)]) + name.encode("ascii") + bytes([kind])
+        elif kw == "pick":                            # pick someone ["WHO DRINKS?"]: the player picks
+            m = re.match(r'(?:someone|a\s+character|one|who)\s*("(?:[^"\\]|\\.)*")?\s*$', r, re.I)
+            if not m:
+                raise ScriptError(n, 'write: pick someone   (or: pick someone "WHO DRINKS FROM THE CUP?")')
+            if m.group(1):
+                self.statement(n, l, "say", m.group(1))
+            self.emit("check", ATTRS["str"], 1, 3)    # (a check that only asks who: then {who}, who)
         elif kw == "check":                           # check strength 20 [best|each|one] [with reputation]
             m = re.match(r"(\w+)\s+(\d+)\s*(\w*?)(\s*with\s+(?:the\s+)?reputation)?$", r, re.I)
             if not m or m.group(1).lower() not in ATTRS or m.group(3).lower() not in CHECK_WHO:
@@ -1124,7 +1133,7 @@ poisoned diseased sick afflicted poison disease up down at least most above belo
 STARTERS = set("""say pause clear picture choose shop set counter give take tavern bank detect till
 trade fight damage heal check raise graveyard rest feed pass wait teleport go goto block stop win lose
 if else end while for repeat break next sub call return turn face push ask rumour rumor tales
-reputation afflict cure lower""".split())
+reputation afflict cure lower pick""".split())
 
 
 def spans(text):
