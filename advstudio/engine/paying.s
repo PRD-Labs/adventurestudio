@@ -266,7 +266,12 @@ shopinfo:
         sta o_inf
         lda #100
         sta o_spot
-        lda #0
+        bit TVTYPE              ; (pay day: $80 + the hireling's eye for a forged note, %)
+        bpl @ey
+        lda TVTYPE
+        and #$7f
+        sta o_spot
+@ey:    lda #0
         sta o_dis
         lda S_SHOP
         cmp #255

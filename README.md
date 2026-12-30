@@ -404,6 +404,12 @@ LARK LEAVES THE PARTY, UNPAID. Then the days count again from 0. Set it to 0 and
 asks by itself; scripts do it with `pay wages` (everyone, and the days start again) or
 `pay wages Gorm` (one).
 
+**False money in the wages.** Each hireling has an eye for forged notes: *Spots forged notes %*
+(100 unless set). On pay day a forged note in their wages is caught that often - *A FORGED NOTE!
+IT IS REFUSED.*, the party learns it is false, and its name suffers a level - and otherwise it
+passes, and the hireling goes off none the wiser. A sharp-eyed scout at 100, a dim brute at 10.
+(The fee to hire is counted as carefully as a bank does.)
+
 **Wages while dead.** A dead hireling isn't asked on pay day. What happens to those wages is up to
 each hireling (*Wages while dead* on the NPCs screen): **no** - they aren't paid while dead;
 **yes - owed** - they were hired to travel with the party, alive or not, so each pay day they

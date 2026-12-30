@@ -202,6 +202,10 @@ payk:   lda tv_k
         ldy #>txt_wants
 @w2:    jsr wsay
         jsr pause
+        ldy tv_j                ; their eye for a forged note (WAGES+144: %)
+        lda XBUF+144,y
+        ora #$80
+        sta TVTYPE
         lda S_SHOP              ; (as take money: change is no trouble)
         pha
         lda #255
@@ -210,6 +214,8 @@ payk:   lda tv_k
         tax
         pla
         sta S_SHOP
+        lda #0
+        sta TVTYPE
         lda #0                  ; (paid, or gone: nothing owed now)
         jsr owdset
         cpx #1

@@ -2464,7 +2464,7 @@ class NpcScreen(Screen):
     """NPCs and hirelings: characters made here who join the party by script (join npc NAME,
     hire NAME) and leave by script (npc NAME leaves) - a hireling has a fee and wages."""
     title = "NPCs and hirelings"
-    NUMS = ("level", "hp", "str", "dex", "con", "int", "cha", "move")
+    NUMS = ("level", "hp", "str", "dex", "con", "int", "cha", "move", "spot")
     MONEYS = (("money_d", "Money they carry (£ s d)"), ("fee_d", "Fee to hire (£ s d)"), ("wage_d", "Wages (£ s d)"),
               ("leave_d", "Pays the party on leaving, alive"))
 
@@ -2490,7 +2490,7 @@ class NpcScreen(Screen):
                    "spellbook": [""] + [it["name"] for it in self.pr.items if it.get("type") == "book"]}
         self.cv = {}
         fields = ([("kind", "Kind", None)] + SettingsScreen.PCF + [(k, t, 10) for k, t in self.MONEYS]
-                  + [("paid_dead", "Wages while dead", None)])
+                  + [("paid_dead", "Wages while dead", None), ("spot", "Spots forged notes %", 4)])
         choices["paid_dead"] = ["no", "yes - owed"]
         for i, (k, t, w) in enumerate(fields):
             label(cb, t, font=FONT_S).grid(row=i, column=0, sticky="w", padx=6)
@@ -2527,7 +2527,9 @@ class NpcScreen(Screen):
                     "PAYS THE PARTY ON LEAVING: GIVEN WHEN A SCRIPT SAYS  npc NAME leaves  AND THEY ARE ALIVE - A RETAINER FOR "
                     "BRINGING THEM HOME (NOT\nWHEN THEY QUIT UNPAID, ARE LEFT IN A TAVERN, OR ARE DEAD).  "
                     "WAGES WHILE DEAD: NO - A DEAD HIRELING ISN'T PAID; YES - THE WAGES ARE OWED, AND ASKED\nFOR ALL AT "
-                    "ONCE AT THE FIRST PAY DAY AFTER THEY ARE RAISED (THEY WERE HIRED TO TRAVEL WITH YOU, ALIVE OR NOT).",
+                    "ONCE AT THE FIRST PAY DAY AFTER THEY ARE RAISED (THEY WERE HIRED TO TRAVEL WITH YOU, ALIVE OR NOT).\n"
+                    "SPOTS FORGED NOTES %: HOW LIKELY THEY ARE TO CATCH A FALSE NOTE IN THEIR WAGES (100: ALWAYS - REFUSED, "
+                    "AND THE PARTY'S NAME SUFFERS).",
               fg=GREY, font=FONT_S, justify="left").pack(anchor="w", padx=8, pady=4)
         self.cur = None
         self.show()
@@ -2553,7 +2555,7 @@ class NpcScreen(Screen):
                 v.set("yes - owed" if c.get(k) else "no")
             else:
                 dflt = {"kind": "npc", "move": 3, "level": 1, "hp": 8, "str": 12, "dex": 12, "con": 12,
-                        "int": 10, "cha": 10, "class": "fighter"}.get(k, "")
+                        "int": 10, "cha": 10, "class": "fighter", "spot": 100}.get(k, "")
                 v.set(str(c.get(k, dflt)))
         self.items_lb.delete(0, "end")
         for n in c.get("items", []):
