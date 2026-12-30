@@ -348,6 +348,15 @@ sample's cave with the goblins and stands behind the Goblin King.
 **Scripts share parts:** `sub NAME ... end` and `call NAME` (shops use it for what the
 shopkeeper says, so a big shop fits on a map).
 
+**Common scripts** (*Main menu -> Edit common scripts*) are written once and run from any event
+with `call NAME` - the debt collector's leg breakers turning up in five alleys, a speech the
+captain makes wherever he is met. The event carries on after it (`return` leaves it early, `stop`
+ends the event as usual). A common script is written like any event's and may call other common
+scripts (16 calls deep at most); an event's own `sub` of the same name comes first. Each map that
+uses one holds one copy, shared by all its events, so it saves room as soon as two events on a
+map use it. The screen shows which events call each one, and *Rename everywhere* changes their
+`call` lines too. Spells' scripts can't call them.
+
 **Prices of the period.** New adventures are priced like England in the 1300s, when a labourer
 earned 2-3d a day (about £2-3 a year): a bed at the inn 2d, a dagger 6d, a spear 8d, a gambeson
 4s, a long sword 6s 8d, mail £2, a knight's plate £8, a week of trail rations 6d. A new

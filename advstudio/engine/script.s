@@ -964,6 +964,8 @@ op_endgame:
 op_call:
         jsr fetch16
         ldx callsp
+        cpx #32                 ; (16 calls deep: a script calling itself for ever stops here)
+        bcs op_end
         lda spc
         sta callstk,x
         lda spc+1

@@ -191,8 +191,10 @@ class Compiler:
         self.names = names
         self.base = base
 
-    def compile(self, text, at):
-        """-> bytes placed at absolute address `at`."""
+    def compile(self, text, at, common=None, last="end"):
+        """-> bytes placed at absolute address `at`.  common: {"sub name": address} - the common
+        scripts a `call` can reach when the script has no sub of that name.  last: "ret" for a
+        common script itself (it returns to the script that called it)."""
         self.code = bytearray()
         self.at = at
         self.fix = []           # (offset in code, label)
@@ -206,10 +208,16 @@ class Compiler:
         self.nrep = 0
         self.calls = []
         self.block(top=True)
-        self.emit("end")
+        self.emit(last)
         for ln, lab in self.calls:
             if lab not in self.labels:
-                raise ScriptError(ln, "no 'sub %s' in this script" % lab[4:])
+                if common and lab in common:
+                    self.labels[lab] = common[lab]
+                elif common is None:
+                    raise ScriptError(ln, "no 'sub %s' in this script" % lab[4:])
+                else:
+                    raise ScriptError(ln, "no 'sub %s' in this script, and no common script %s"
+                                      % (lab[4:], lab[4:].upper()))
         for off, lab in self.fix:
             a = self.labels[lab]
             self.code[off] = a & 0xFF
@@ -1057,10 +1065,40 @@ def find_taverns(pr):
     return out
 
 
-def check(text, names):
-    """[(line, message)] of the errors in a script (empty when it compiles)."""
+def common_scripts(doc):
+    """{name (lower case): script} of the adventure's common scripts."""
+    return {(c.get("name") or "").strip().lower(): c.get("script", "")
+            for c in doc.get("common_scripts", []) if (c.get("name") or "").strip()}
+
+
+CALL_LINE = re.compile(r"(?im)^\s*call\s+(.+?)\s*$")
+SUB_LINE = re.compile(r"(?im)^\s*sub\s+(.+?)\s*$")
+
+
+def calls_out(text):
+    """The names a script calls without a sub of its own of that name (lower case)."""
+    mine = {m.group(1).lower() for m in SUB_LINE.finditer(text or "")}
+    return {m.group(1).lower() for m in CALL_LINE.finditer(text or "")} - mine
+
+
+def common_needed(texts, commons):
+    """The common scripts the scripts `texts` use, and the ones those use, in a fixed order."""
+    want, todo = [], [t for t in texts]
+    while todo:
+        for nm in sorted(calls_out(todo.pop())):
+            if nm in commons and nm not in want:
+                want.append(nm)
+                todo.append(commons[nm])
+    return want
+
+
+def check(text, names, common=True):
+    """[(line, message)] of the errors in a script (empty when it compiles).  common: whether a
+    `call` may reach the adventure's common scripts (events: yes; spells: no)."""
+    pr = getattr(names, "pr", None)
+    ext = {"sub " + k: 0x8000 for k in common_scripts(pr.doc)} if (common and pr is not None) else None
     try:
-        Compiler(names).compile(text, 0x8000)
+        Compiler(names).compile(text, 0x8000, ext)
         return []
     except ScriptError as ex:
         return [(ex.line, ex.msg)]

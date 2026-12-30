@@ -243,6 +243,7 @@ class MainMenu(tk.Frame):
              ("EDIT GRAVESTONES", "stones", True), ("EDIT PRICES", "prices", True),
              ("EDIT QUESTS", "quests", True), ("EDIT JOURNAL", "journal", True),
              ("EDIT TAVERNS", "taverns", True), ("EDIT TAVERN RUMOURS", "rumours", True),
+             ("EDIT COMMON SCRIPTS (CALLED FROM ANY EVENT)", "common", True),
              ("EDIT SECRET MARKS & CODE WHEEL", "wheel", True),
              ("CHECK ADVENTURE", "check", True),
              ("DRAW ART: WALLS, PICTURES, TILES, ICONS, FONT", "art", True), ("", None, False),
@@ -393,6 +394,9 @@ class MainMenu(tk.Frame):
 
     def do_rumours(self):
         self.app.show(RumourScreen)
+
+    def do_common(self):
+        self.app.show(CommonScreen)
 
     def do_taverns(self):
         self.app.show(TavernScreen)
@@ -2448,6 +2452,160 @@ class TavernScreen(Screen):
         mname, eid = self.tv[self.cur]["places"][sel[0]][:2]
         self.app.show(MapScreen)
         self.app.screen.goto(mname, eid)
+
+
+class CommonScreen(Screen):
+    """Common scripts: written once, run from any event with  call NAME  (the debt collector's
+    men, a speech the captain makes in five places).  Each map that uses one gets one copy of it,
+    shared by all its events."""
+    title = "Common scripts"
+
+    def __init__(self, parent, app):
+        super().__init__(parent, app)
+        body = tk.Frame(self, bg=BG)
+        body.pack(fill="both", expand=True)
+        left = boxed(body, "Common scripts")
+        left.pack(side="left", fill="y", padx=6, pady=4)
+        self.lb = listbox(left, width=30, height=18)
+        self.lb.pack(padx=6, pady=4)
+        on_select(self.lb, self.pick)
+        r = tk.Frame(left, bg=BG)
+        r.pack()
+        button(r, "New", self.new).pack(side="left", padx=2)
+        button(r, "Delete", self.delete).pack(side="left", padx=2)
+        r = tk.Frame(left, bg=BG)
+        r.pack(pady=4)
+        self.name = tk.StringVar()
+        entry(r, self.name, 18).pack(side="left", padx=2)
+        button(r, "Rename everywhere", self.rename).pack(side="left", padx=2)
+        right = tk.Frame(body, bg=BG)
+        right.pack(side="left", fill="both", expand=True, padx=6, pady=4)
+        box = boxed(right, "The script")
+        box.pack(fill="both", expand=True)
+        self.msg = label(box, "", fg=GREY, font=FONT_S, justify="left", wraplength=600)
+        self.txt = ScriptText(box, self.problem, self.msg, width=70, height=18)
+        self.txt.pack(fill="both", expand=True, padx=6, pady=4)
+        self.msg.pack(anchor="w", padx=6)
+        self.used = label(right, "", fg=CYAN, font=FONT_S, justify="left", wraplength=640)
+        self.used.pack(anchor="w", padx=6, pady=4)
+        label(right, "AN EVENT RUNS ONE WITH  call NAME,  AND CARRIES ON AFTER IT (return LEAVES IT EARLY;\n"
+                     "stop ENDS THE EVENT TOO).  IT IS WRITTEN LIKE ANY EVENT'S SCRIPT, AND MAY CALL OTHER\n"
+                     "COMMON SCRIPTS (16 CALLS DEEP AT MOST).  AN EVENT'S OWN  sub  OF THE SAME NAME COMES FIRST.\n"
+                     "EACH MAP THAT CALLS ONE HOLDS ONE COPY OF IT, SHARED BY ALL ITS EVENTS - SO IT SAVES ROOM\n"
+                     "AS SOON AS TWO EVENTS ON A MAP USE IT.  SPELLS' SCRIPTS CAN'T CALL THEM.",
+              fg=GREY, font=FONT_S, justify="left").pack(anchor="w", padx=6, pady=4)
+        self.cur = None
+        self.show()
+
+    def recs(self):
+        return self.pr.doc.setdefault("common_scripts", [])
+
+    def problem(self, text):
+        from advstudio.build import Names
+        from advstudio import script as S
+        p = S.check(text, Names(self.pr))
+        return p[0] if p else None
+
+    def show(self, keep=None):
+        self.lb.delete(0, "end")
+        for c in self.recs():
+            self.lb.insert("end", c.get("name", ""))
+        if keep is not None and 0 <= keep < len(self.recs()):
+            self.lb.selection_set(keep)
+            self.cur = keep
+            self.load()
+        elif not self.recs():
+            self.cur = None
+            self.txt.set("")
+            self.name.set("")
+            self.used.config(text="NO COMMON SCRIPTS YET: NEW MAKES ONE.")
+
+    def users(self, name):
+        """[(map, event name)] of the events that call it (directly)."""
+        from advstudio import script as S
+        out = []
+        for mn in self.pr.map_names():
+            for e in self.pr.maps[mn].get("events", []):
+                if name.lower() in S.calls_out(e.get("script", "")):
+                    out.append((mn, e.get("name", "")))
+        return out
+
+    def load(self):
+        c = self.recs()[self.cur]
+        self.name.set(c.get("name", ""))
+        self.txt.set(c.get("script", ""))
+        u = self.users(c.get("name", ""))
+        self.used.config(text=("CALLED BY: " + ", ".join("%s (%s)" % (e, m) for m, e in u[:12])
+                               + (" ..." if len(u) > 12 else "")) if u else "NO EVENT CALLS IT YET.")
+
+    def commit(self):
+        if self.cur is not None and self.cur < len(self.recs()):
+            t = self.txt.get("1.0", "end-1c")
+            if self.recs()[self.cur].get("script", "") != t:
+                self.recs()[self.cur]["script"] = t
+                self.app.changed()
+
+    def pick(self):
+        sel = self.lb.curselection()
+        if not sel:
+            return
+        self.commit()
+        self.cur = sel[0]
+        self.load()
+
+    @staticmethod
+    def clean(name):
+        return re.sub(r"\s+", " ", (name or "").strip())
+
+    def new(self):
+        self.commit()
+        n, k = "leg breakers", 1
+        names = {c.get("name", "").lower() for c in self.recs()}
+        while n in names:
+            k += 1
+            n = "leg breakers %d" % k
+        self.recs().append({"name": n, "script": 'say "TWO LARGE MEN STEP OUT OF THE SHADOWS."\npause\n'})
+        self.app.changed()
+        self.show(len(self.recs()) - 1)
+
+    def delete(self):
+        if self.cur is None:
+            return
+        c = self.recs()[self.cur]
+        u = self.users(c.get("name", ""))
+        if not messagebox.askyesno(APP, "Delete the common script %s?%s" % (
+                c.get("name", ""), "\n\n%d event(s) call it: they won't compile until it is back." % len(u)
+                if u else "")):
+            return
+        del self.recs()[self.cur]
+        self.cur = None
+        self.app.changed()
+        self.show(0 if self.recs() else None)
+
+    def rename(self):
+        if self.cur is None:
+            return
+        self.commit()
+        new = self.clean(self.name.get())
+        old = self.recs()[self.cur].get("name", "")
+        if not new or not re.match(r"^[A-Za-z0-9 _'-]+$", new):
+            self.app.say("a common script's name: letters, numbers, spaces", RED)
+            return
+        if new.lower() != old.lower() and any(c.get("name", "").lower() == new.lower() for c in self.recs()):
+            self.app.say("there is already a common script called %s" % new, RED)
+            return
+        pat = re.compile(r"(?im)^(\s*call\s+)%s\s*$" % re.escape(old))
+        n = 0
+        texts = [e for mn in self.pr.map_names() for e in self.pr.maps[mn].get("events", [])] + self.recs()
+        for e in texts:
+            t, k = pat.subn(lambda m: m.group(1) + new, e.get("script", ""))
+            if k:
+                e["script"] = t
+                n += k
+        self.recs()[self.cur]["name"] = new
+        self.app.changed()
+        self.show(self.cur)
+        self.app.say("renamed; %d call%s changed" % (n, "" if n == 1 else "s"), GREEN)
 
 
 class RumourScreen(Screen):

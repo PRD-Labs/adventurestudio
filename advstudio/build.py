@@ -931,10 +931,32 @@ class Builder:
         code_at = ev_at + 6 * len(evs)
         comp = Compiler(self.names)
         from . import quests as Q
-        for e in evs:
-            src, before = Q.wrap(self.pr.doc, name, e)             # (the quests' stage changes and gates)
+        from .script import common_scripts, common_needed
+        srcs = [Q.wrap(self.pr.doc, name, e) for e in evs]      # (the quests' stage changes and gates)
+        # the common scripts this map's events call: once each, before the events' own
+        commons = common_scripts(self.pr.doc)
+        need = common_needed([src for src, _b in srcs], commons)
+        dummy = {"sub " + k: 0 for k in commons}
+        sizes = {}
+        for k in need:
             try:
-                c = comp.compile(src, code_at + len(code))
+                sizes[k] = len(comp.compile(commons[k], 0, dummy, last="ret"))
+            except ScriptError as ex:
+                self.problem("common script %s" % k.upper(), ex.msg + " (line %d)" % ex.line)
+                sizes[k] = 1
+        caddr, a = {}, code_at
+        for k in need:
+            caddr["sub " + k] = a
+            a += sizes[k]
+        for k in need:
+            try:
+                c = comp.compile(commons[k], caddr["sub " + k], caddr, last="ret")
+            except ScriptError:
+                c = b"\0"
+            code += c.ljust(sizes[k], b"\0")
+        for e, (src, before) in zip(evs, srcs):
+            try:
+                c = comp.compile(src, code_at + len(code), caddr)
             except ScriptError as ex:
                 ln = ex.line - before if ex.line > before else ex.line
                 self.problem("%s, event '%s'" % (where, e.get("name", e.get("id"))),
