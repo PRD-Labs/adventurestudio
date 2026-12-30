@@ -658,7 +658,12 @@ the game only says which entry to read, and the player keeps their own notes. It
 **shuffled**, and **false entries** - lies, rumours, red herrings, as true-sounding as the true
 ones - are mixed in, so nobody can read ahead or trust an entry they weren't sent to. *Add
 false starters* puts in five to rewrite; *Export journal* writes `journal.html` (two columns,
-ready to print) and `journal.txt` into the adventure's folder. Every entry shows its number and
+ready to print), `journal.txt` and **`journal.pdf`** into the adventure's folder. The PDF is for
+the purists: every entry is hidden under a grey cover - *Entry 12 - click to read* - until it is
+clicked, and a second click hides it again, so a reader sees only the entry the game sent them
+to. It works in desktop PDF readers that do layers (Adobe Acrobat Reader, Foxit, PDF-XChange);
+a web browser's built-in viewer may not open the covers, and a reader that ignores layers just
+shows every entry. Hidden entries print hidden: print the HTML for a paper journal. Every entry shows its number and
 what uses it (stages, and events that send the player there); *Go to quest* goes back. After
 *Shuffle numbers*, print the journal again: the build puts the new numbers in the game.
 

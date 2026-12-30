@@ -1765,7 +1765,7 @@ class JournalScreen(Screen):
         r.pack(pady=4)
         button(r, "Add false starters", self.starters).pack(side="left", padx=2)
         button(r, "Shuffle numbers", self.shuffle).pack(side="left", padx=2)
-        button(left, "Export journal (HTML + text)", self.export, fg=GREEN).pack(pady=4)
+        button(left, "Export journal (HTML, text, PDF)", self.export, fg=GREEN).pack(pady=4)
         self.count = label(left, "", fg=GREY, font=FONT_S)
         self.count.pack()
         right = boxed(body, "Entry")
@@ -1918,7 +1918,9 @@ class JournalScreen(Screen):
         base = os.path.join(self.pr.root, "journal")
         n = self.Q.export_html(self.pr.doc, base + ".html")
         self.Q.export_text(self.pr.doc, base + ".txt")
-        self.app.say("journal: %d entries written to %s.html and .txt" % (n, base), GREEN)
+        self.Q.export_pdf(self.pr.doc, base + ".pdf")
+        self.app.say("journal: %d entries written to %s.html, .txt and .pdf (each entry hidden until "
+                     "clicked)" % (n, base), GREEN)
 
     def go_quest(self):
         qn = self.quest.get()
@@ -2646,7 +2648,7 @@ class RumourScreen(Screen):
         self.moveto = tk.StringVar()
         combo(r, maps, self.moveto, 16).pack(side="left", padx=2)
         button(r, "Move", self.move).pack(side="left", padx=2)
-        button(left, "Export journal (HTML + text)", self.export, fg=GREEN).pack(pady=4)
+        button(left, "Export journal (HTML, text, PDF)", self.export, fg=GREEN).pack(pady=4)
         self.count = label(left, "", fg=GREY, font=FONT_S, justify="left", wraplength=330)
         self.count.pack(anchor="w", padx=6)
 
@@ -2831,7 +2833,8 @@ class RumourScreen(Screen):
         base = os.path.join(self.pr.root, "journal")
         n = self.Q.export_html(self.pr.doc, base + ".html")
         self.Q.export_text(self.pr.doc, base + ".txt")
-        self.app.say("journal written: %d entries, rumours among them (%s.html / .txt)" % (n, base), GREEN)
+        self.Q.export_pdf(self.pr.doc, base + ".pdf")
+        self.app.say("journal written: %d entries, rumours among them (%s.html / .txt / .pdf)" % (n, base), GREEN)
 
 
 class WheelScreen(Screen):

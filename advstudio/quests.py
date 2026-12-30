@@ -253,6 +253,18 @@ def export_html(doc, path, title=None):
     return len(ents)
 
 
+def export_pdf(doc, path, title=None):
+    """The journal as a PDF with every entry hidden until it is clicked (journalpdf.py)."""
+    from .journalpdf import make_pdf
+    nums = numbers(doc)
+    ents = sorted(journal(doc)["entries"], key=lambda e: nums[e["name"].strip().lower()])
+    data = make_pdf(title or doc.get("title", "The Adventure"),
+                    [(nums[e["name"].strip().lower()], e.get("text", "")) for e in ents])
+    with open(path, "wb") as f:
+        f.write(data)
+    return len(ents)
+
+
 def export_text(doc, path):
     nums = numbers(doc)
     j = journal(doc)
