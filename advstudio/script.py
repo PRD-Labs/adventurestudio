@@ -584,12 +584,16 @@ class Compiler:
             if tl is not None and name not in tl:
                 tl.append(name)
             self.code += bytes([OP["tavern"], len(name)]) + name.encode("ascii") + bytes([kind])
-        elif kw == "check":                           # check strength 20 [best|each|one]
-            m = re.match(r"(\w+)\s+(\d+)\s*(\w*)$", r, re.I)
+        elif kw == "check":                           # check strength 20 [best|each|one] [with reputation]
+            m = re.match(r"(\w+)\s+(\d+)\s*(\w*?)(\s*with\s+(?:the\s+)?reputation)?$", r, re.I)
             if not m or m.group(1).lower() not in ATTRS or m.group(3).lower() not in CHECK_WHO:
                 raise ScriptError(n, "write: check strength 20  /  check dexterity 18 each  /  check charisma 15 one"
                                      "  (strength, dexterity, constitution, intelligence or charisma)")
-            self.emit("check", ATTRS[m.group(1).lower()], self.num(m.group(2), n, 1, 60), CHECK_WHO[m.group(3).lower()])
+            how = CHECK_WHO[m.group(3).lower()]
+            if m.group(4):                            # the party's name helps (or hinders): 5 - level
+                self.rep_info(n)
+                how |= 0x80
+            self.emit("check", ATTRS[m.group(1).lower()], self.num(m.group(2), n, 1, 60), how)
         elif kw == "graveyard":                       # graveyard [with ITEM]: the shovel
             m = re.match(r"(?:with\s+(.+))?$", r, re.I)
             if not m:

@@ -792,6 +792,18 @@ if choice 1
 end
 ```
 
+**With reputation.** Add `with reputation` to any check and the party's name counts: the
+number is 5 lower for a Heroic party, 4 higher for Outlaws (5 minus the level - a Stranger, 5,
+changes nothing):
+
+```
+check charisma 30 with reputation       the guard has heard of you
+check charisma 25 one with reputation   ... the player picks who does the talking
+```
+
+With charisma 15 against 30: a Heroic party passes about half the time, Strangers 3 in 10,
+Outlaws 1 in 10. (A sure test is still `if reputation >= Respected`.)
+
 **Intelligence** is for thinking: a riddle, a cipher, a forged ledger that doesn't add up, a
 trap's mechanism, an old tongue on a tomb door. `check intelligence 22` sends the cleverest.
 

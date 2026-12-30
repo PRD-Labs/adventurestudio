@@ -1027,8 +1027,25 @@ op_check:
         jsr fetch
         sta ck_n
         jsr fetch
+        sta ck_how              ; (+$80: with reputation - the number is 5 lower for a Heroic
+        lda ck_how              ;  party, up to 4 higher for an Outlaw: harder by 5 - reputation)
+        bpl @nr
+        and #$7f
         sta ck_how
-        lda #0
+        lda S_VARS+60           ; (no reputation: as a Stranger, 5)
+        bne @rv
+        lda #5
+@rv:    sta t10
+        lda ck_n
+        clc
+        adc #5
+        sec
+        sbc t10
+        beq @n1
+        bcs @ns
+@n1:    lda #1
+@ns:    sta ck_n
+@nr:    lda #0
         sta ck_fail
         sta S_VARS+61
         sta S_VARS+63
