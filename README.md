@@ -13,8 +13,8 @@ Remember the box on the shelf: the cloth map, the thick journal you weren't allo
 ahead in, the first time the screen said **READ JOURNAL ENTRY 12** and the hair stood up on your
 arms? C64 Adventure Studio is a workshop for building that kind of game - a party of six, a
 first-person dungeon, tactical fights on a grid, shops and inns and temples - and compiling it
-into a real Commodore 64 game that loads from a CMD HD, a 1581, an SD2IEC, an EasyFlash
-cartridge or VICE.
+into a real Commodore 64 game that loads from a CMD HD, a 1581, a stack of 1541 disks, an
+SD2IEC, an EasyFlash cartridge or VICE.
 
 It is not a remake and not a ROM hack. The engine is new 6502 code; nothing from SSI is needed
 or included, so what you make is yours to share. It plays like the Gold Box games, but its
@@ -39,8 +39,8 @@ world has its own rules:
 
 You don't need a C64 to start: the studio has its own emulator, a tester's panel that can jump
 the party anywhere, and a checker that tells you which event nobody can reach. When you're ready,
-one compile gives you a disk, a CMD HD archive, an REU-accelerated start and an EasyFlash
-cartridge of the same game.
+one compile gives you a 1581 disk, a set of 1541 disks, a CMD HD archive, an REU-accelerated
+start and an EasyFlash cartridge of the same game.
 
 The machinery is done. The world is empty. Write the adventure.
 
@@ -54,7 +54,7 @@ still opens and upgrades adventures made with earlier builds.
 
 Write a Gold Box style role-playing adventure from scratch - maps, overworld, events, monsters,
 items, artwork - in a designer in the spirit of *Unlimited Adventures*, and compile it into a
-Commodore 64 game that loads and runs from a **CMD HD** (or a 1581, SD2IEC, or VICE).
+Commodore 64 game that loads and runs from a **CMD HD** (or a 1581, 1541 disks, SD2IEC, or VICE).
 
 The C64 engine is new code written for this studio (6502 assembly, included), so the games you
 make are yours to share. Nothing from SSI is needed or included.
@@ -91,7 +91,7 @@ start square, as if the party had just stepped onto it (the sample's welcome).
 | Spells & kinds of magic | Spells (damage, heal, sleep / hold, bless, curse, flags and items), the kinds of magic, which classes cast them and their spell slots. |
 | Items | Weapons, armour, shields, keys, food, other things and hidden items; who can use them; value (£ s d) and weight (lb). |
 | Draw art | A pixel editor with the 16 C64 colours: pen, fill, line, box, colour picker, undo, left / right colours. Pictures (88 x 88), wall sets (a wall and a door, 88 x 88), backdrops (88 x 88), overworld tiles (16 x 16, with *party can't walk here*; tile 45 is the party's marker), combat icons (24 x 24, black is see-through) and the font. Import any PNG (it is snapped to the C64 palette) or export to PNG. The right panel shows how it will look on the C64, cell by cell. |
-| Compile game | Builds the game: a `.d81` disk image, a zip of PRG files and a folder of the same files. Problems are listed in plain words (an unknown monster in a script, a map that is too full ...). |
+| Compile game | Builds the game: a `.d81` disk image, `.d64` images for 1541 disks, a zip of PRG files and a folder of the same files. Problems are listed in plain words (an unknown monster in a script, a map that is too full ...). |
 | Test play | Runs the compiled game in the studio's built-in C64 emulator, with a tester's panel (below). *Play from here* in the map editor starts a new game on the selected square. |
 
 ## Saving
@@ -1120,6 +1120,45 @@ ARC's checksum, which ARC/X checks as it unpacks.
 The build also writes the same files as a `.d81` image (a 1581, VICE, or a CMD HD 1581
 partition: `LOAD"GAME",8` / `RUN`), a zip and a folder (SD2IEC: copy the folder's files).
 
+### On 1541 disks
+
+The build also puts the game on **1541 disks**: `NAME.d64`, or `NAME_1.d64`, `NAME_2.d64` ...
+when it doesn't fit on one. Nothing is left out. It is the same game as the .d81, with the same
+engine, the same REU start, saved games, taverns and graveyard. Start it with
+**`LOAD"*",8`** and **`RUN`**: the first file on disk 1 is **BOOT**.
+
+How the files are shared out:
+- **Disk 1** holds the engine and every file that isn't one map's own: the start, the taverns,
+  the shops' and title pictures, the NPCs. It also keeps room for what the game writes: two saved
+  games, the graveyard and ten places in each tavern.
+- **The maps** go on the disks nearest the start first, with neighbouring maps and the maps
+  their events lead to kept together. Each map is on the same disk as its wall set, backdrop and
+  pictures, so walking around a dungeon never asks for a disk.
+- **Every other disk** also gets copies of the engine files that are loaded during play: the
+  tavern and camp overlays, the combat icons, the paying screen, the gravestones and the start.
+  So camping, fighting and shopping happen on whichever disk is in the drive.
+
+When the game needs a file that isn't on the disk in the drive, it asks on its bottom line:
+**INSERT DISK 2, THEN PRESS A KEY.** It checks that the right disk is in before it goes on. Each
+disk has a small file `DISKn-<the adventure's id>`, so a wrong disk, or another adventure's
+disk 2, just gets asked again. Saving goes to disk 1, with a prompt if another disk is in, and
+then the game asks for the map's disk back when it next needs it. Swap disks only when asked:
+the game remembers which disk is in the drive.
+
+How it works: BOOT puts a small resident part where the KERNAL's own screen was ($0400-$07FF;
+the game draws on its own screen at $4800). It points the KERNAL's LOAD, SAVE and OPEN vectors at
+that part, then runs the REU start as usual. The engine itself is unchanged. The resident part
+calls whatever those vectors held before, so JiffyDOS and fast-loader cartridges still speed up
+the loading.
+
+With an REU, **A** at the REU start's question loads every file from every disk at the start: it
+asks for each disk once, and after that only saving touches the drive.
+
+An SD2IEC with a swap list, a 1571, an Ultimate or a Pi1541 all take the same images. *From
+1541 disks* on the compile screen test-plays the set in the studio, with a button for each disk
+to swap them yourself. Limits: 8 disks, 100 maps. A d81 holds less than eight 1541 disks, so
+anything that fits a 1581 fits.
+
 ### With an REU (disk, CMD HD, SD2IEC, VICE)
 
 Every disk build - the ARC package, the .d81, the files - also has a second way to start the
@@ -1206,7 +1245,8 @@ without a display, so expect some rough edges in layout.
     advstudio/engine/*.s       the C64 engine (6502 assembly)
     advstudio/asm6502.py       the assembler (long branches made automatically)
     advstudio/c64emu.py        the test emulator
-    advstudio/d81.py           1581 disk images
+    advstudio/d81.py           1581 disk images            advstudio/d64.py  1541 disk images
+    advstudio/engine/boot1541.s   the 1541 start (BOOT): asks for the disk a file is on
     advstudio/assets.py        the starter art (drawn by code)   advstudio/sample.py  the sample adventure
     advstudio/cartart.py       art from Gold Box cartridges      advstudio/goldbox/   cartridge / FRUA reader
     advstudio/fruastudio.py    FRUA module import
@@ -1217,7 +1257,9 @@ combat font $4C80, pictures $5000, game state $6000 (saved), monsters $6200, ite
 colours $7000, combat $7300, map $8000-$9FFF, wall set $A000-$CFFF; under the KERNAL ROM:
 backdrop $E000, overworld tiles $F800. In a fight the icons are loaded over the wall set and the
 screen is a bitmap at $E000 (colours $C000, VIC bank 3); the wall set, backdrop and tiles are
-loaded again afterwards.
+loaded again afterwards. The 1541 start's resident part is at $0400-$07FF, the KERNAL's own
+screen, which the game doesn't use; the REU start's loader is at $0118-$017F, $0200-$0258 and
+$02A7-$02FF.
 
 ## Licence and trademarks
 

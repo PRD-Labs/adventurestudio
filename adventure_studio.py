@@ -5071,6 +5071,9 @@ class BuildScreen(Screen):
         self.with_reu = tk.BooleanVar(value=False)
         tk.Checkbutton(r, text="test play with an REU", variable=self.with_reu, bg=BG, fg=FG, selectcolor=BG,
                        activebackground=BG, font=FONT_S).pack(side="left", padx=8)
+        self.with_1541 = tk.BooleanVar(value=False)
+        tk.Checkbutton(r, text="from 1541 disks", variable=self.with_1541, bg=BG, fg=FG, selectcolor=BG,
+                       activebackground=BG, font=FONT_S).pack(side="left", padx=8)
         self.log = tk.Text(self, bg="#000020", fg=FG, font=FONT_S, height=30)
         self.log.pack(fill="both", expand=True, pady=4)
         self.result = None
@@ -5115,6 +5118,9 @@ class BuildScreen(Screen):
         self.say("  CMD HD package (ARC 2.50):  %s" % res["arc"])
         self.say("      unpacks into the directory  %s" % res["folder"])
         self.say("  disk image (1581 / VICE):   %s" % res["d81"])
+        d64 = res.get("d64") or []
+        self.say("  1541 disks (.d64):          %s" % ("none - see above" if not d64 else d64[0] if len(d64) == 1 else
+                                                     "%d disks, %s ... %s" % (len(d64), d64[0], os.path.basename(d64[-1]))))
         self.say("  the files (zip / folder):   %s" % res["zip"])
         if res.get("crt"):
             self.say("  EasyFlash cartridge:        %s" % res["crt"]["crt"])
@@ -5129,7 +5135,8 @@ class BuildScreen(Screen):
     def play(self, start=None):
         res = self.compile()
         if res:
-            PlayWindow(self.app, res["disk"], builder=self.builder, start=start, reu=self.with_reu.get())
+            PlayWindow(self.app, res["disk"], builder=self.builder, start=start, reu=self.with_reu.get(),
+                       disks1541=res.get("disks1541") if self.with_1541.get() else None)
 
     def play_crt(self):
         res = self.compile(crt=True)
@@ -5151,6 +5158,9 @@ HELP_CMD = """HOW TO PLAY IT
             saved games go to (8 unless you pick another).  The compile log says how much of
             the 1 MB the game takes.
   1581:     write the .d81 to a disk;  LOAD"GAME",8  RUN.
+  1541:     write the .d64 images to disks (NAME_1.d64 is disk 1);  LOAD"*",8  RUN  (BOOT, the
+            first file of disk 1).  A bigger adventure is spread over several disks: the game
+            asks for the one it needs ("INSERT DISK 2, THEN PRESS A KEY") and saves on disk 1.
   WITH AN REU (disk, CMD HD, SD2IEC, VICE - not the cartridge): LOAD"REU",<device> and RUN
             instead.  The same game, keeping its files in the REU (1700, 1764, 1750 or bigger;
             128K is used): it asks whether to load them all now (A) or each one the first time
@@ -5167,14 +5177,16 @@ class PlayWindow(tk.Toplevel):
     stages by name (double-click to change), the events on this square, and snapshots."""
     KEYS = {"Up": 145, "Down": 17, "Left": 157, "Right": 29, "Return": 13, "space": 32, "BackSpace": 20}
 
-    def __init__(self, app, disk, cart=None, builder=None, start=None, reu=False):
+    def __init__(self, app, disk, cart=None, builder=None, start=None, reu=False, disks1541=None):
         super().__init__(app)
         from advstudio.playtest import Tester
         self.app = app
         self.reu = reu and not cart
         from advstudio import version as V
-        self.title("%s - %s" % ("Test play (EasyFlash cartridge)" if cart else
-                                "Test play (with an REU)" if self.reu else "Test play", V.text()))
+        self.disks1541 = disks1541 if not cart else None
+        self.title("%s%s - %s" % ("Test play (EasyFlash cartridge)" if cart else
+                                  "Test play (with an REU)" if self.reu else "Test play",
+                                  " from %d 1541 disks" % len(self.disks1541) if self.disks1541 else "", V.text()))
         self.configure(bg=BG)
         os.makedirs(disk, exist_ok=True)
         if builder is None:
@@ -5182,7 +5194,7 @@ class PlayWindow(tk.Toplevel):
             builder = Builder(app.project, log=lambda *a: None)
             builder.build()
         self.cart = cart
-        self.t = Tester(disk, builder, cart, reu=self.reu)
+        self.t = Tester(disk, builder, cart, reu=self.reu, disks1541=self.disks1541, swap_by_itself=False)
         self.emu = self.t.emu
         self.snaps = []
         left = tk.Frame(self, bg="black")
@@ -5210,6 +5222,14 @@ class PlayWindow(tk.Toplevel):
     # ---------------------------------------------------------------- the panel
     def panel(self, p):
         p.pack(side="left", fill="both", expand=True, padx=6, pady=4)
+        if self.disks1541:                       # the 1541 drive: the tester changes the disk
+            f = boxed(p, "Drive 8: the 1541 disks")
+            f.pack(fill="x", pady=(0, 4))
+            for n in range(1, len(self.disks1541) + 1):
+                button(f, "Disk %d" % n, lambda n=n: self.insert(n)).pack(side="left", padx=2, pady=2)
+            self.drive = label(f, "", fg=CYAN, font=FONT_S)
+            self.drive.pack(side="left", padx=8)
+            self.insert(1)
         f = boxed(p, "Where")
         f.pack(fill="x")
         self.where = label(f, "", font=FONT_S, justify="left")
@@ -5285,6 +5305,12 @@ class PlayWindow(tk.Toplevel):
         if not self.busy:
             self.settle()
         return "break"
+
+    def insert(self, n):
+        """1541 disks: disk n into the drive (then press a key at the game's INSERT DISK)."""
+        self.t.insert(n)
+        self.drive.config(text="DISK %d IS IN THE DRIVE" % n)
+        self.cv.focus_set()
 
     def settle(self):
         """Run until the game waits for a key (a little at a time, so the window stays alive)."""

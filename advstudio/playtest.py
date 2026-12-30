@@ -34,9 +34,17 @@ def sc_text(b):
 
 
 class Tester:
-    def __init__(self, disk, builder, cart=None, seed=None, reu=False):
+    def __init__(self, disk, builder, cart=None, seed=None, reu=False, disks1541=None, reu_all=False,
+                 swap_by_itself=True):
+        """disks1541: the folders of a set of 1541 disks (disk1541/1, 2, ...): started with BOOT
+        from disk 1, and each "INSERT DISK n" answered with that disk (swaps counts them)."""
         import random
         self.b = builder
+        self.disks = disks1541
+        self.swap_by_itself = swap_by_itself         # (False: the tester puts the disks in - insert())
+        self.swaps = []
+        if disks1541:
+            disk = disks1541[0]
         self.pr = builder.pr
         self.sym = builder.symbols
         self.emu = C64(disk, seed if seed is not None else random.randrange(1 << 30))
@@ -46,8 +54,10 @@ class Tester:
             self.emu.keyq.append(13)           # (its drive question: drive 8, the test drive)
         elif reu:                              # the REU start (file REU), with a 128K REU
             self.emu.attach_reu(128 * 1024)
-            self.emu.boot("REU")
-            self.emu.keyq.append(13)           # (its question: each file when it's needed)
+            self.emu.boot("BOOT" if disks1541 else "REU")
+            self.emu.keyq.append(65 if reu_all else 13)    # (its question: A everything now, RETURN
+        elif disks1541:                                    #  each file when it's needed)
+            self.emu.boot("BOOT")
         else:
             self.emu.boot()
         self.maps = list(self.pr.maps)
@@ -57,7 +67,7 @@ class Tester:
     # ------------------------------------------------------------------ running
     def run(self, budget=400_000_000):
         r = self.emu.run(budget)
-        while r == "key" and self.emu.keyq:
+        while r == "key" and (self.emu.keyq or self._swap()):
             r = self.emu.run(budget)
         if r == "halt":
             self.ended = True
@@ -66,6 +76,31 @@ class Tester:
     def keys(self, k):
         self.emu.keys(k)
         return self.run()
+
+    def insert(self, n):
+        """1541 disks: put disk n (1-) in the drive."""
+        self.emu.disk = self.disks[n - 1]
+
+    def disk_in(self):
+        return self.disks.index(self.emu.disk) + 1 if self.disks and self.emu.disk in self.disks else 0
+
+    def _swap(self):
+        """1541 disks: the game (or the start) asks for a disk - put it in, press a key."""
+        import re
+        if not self.disks or not self.swap_by_itself:
+            return False
+        txt = self.emu.screen_text().split("\n")[-1] + self.emu.printed[-40:].decode("latin1")
+        m = re.search(r"INSERT DISK (\d), THEN PRESS A KEY", txt)
+        if not m:
+            return False
+        n = int(m.group(1))
+        self.swaps.append(n)
+        if len(self.swaps) > 200:
+            raise RuntimeError("asked for a disk over and over: %s" % self.swaps[-10:])
+        self.emu.disk = self.disks[n - 1]
+        self.emu.printed += b"(swapped)"
+        self.emu.keyq.append(32)
+        return True
 
     def ram(self, off, n=1):
         a = STATE + off

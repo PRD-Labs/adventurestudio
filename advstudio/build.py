@@ -6,6 +6,7 @@ or, on request, an EasyFlash cartridge (.crt).
 """
 import os
 import re
+import shutil
 import zipfile
 
 from PIL import Image
@@ -94,6 +95,7 @@ class Names:
         self.mons = {m["name"].lower(): i for i, m in enumerate(pr.monsters)}
         self.local = None
         self.curmap = None              # the map whose events are being compiled
+        self.uses = {}                  # map -> the pictures and maps its events name (1541 disks)
         self.items_ = {it["name"].lower(): i + 1 for i, it in enumerate(pr.items)}
         self.taverns = []                            # tavern names the scripts open (PETSCII)
 
@@ -179,10 +181,14 @@ class Names:
         return self.local.index(g)
 
     def picture(self, name):
-        return self.pics[name.strip().lower()]
+        n = self.pics[name.strip().lower()]
+        self.uses.setdefault(self.curmap, set()).add(("PIC", n))
+        return n
 
     def map(self, name):
-        return self.maps[name.strip().lower()]
+        n = self.maps[name.strip().lower()]
+        self.uses.setdefault(self.curmap, set()).add(("MAP", n))
+        return n
 
 
 GRID_SHOT = 8                   # the battle map is 9 squares across
@@ -981,13 +987,13 @@ class Builder:
         self.files["MAP%02d" % idx] = prg(MAPBASE, data)
 
     # ---------------------------------------------------------------- output
-    def reu_boot(self):
+    def reu_boot(self, order=None, screen_at=None):
         """The REU start (file REU), for the disk and ARC builds: the same game, with a RAM
         Expansion Unit keeping copies of its files (engine/reuboot.s).  Not on the cartridge:
         an EasyFlash and an REU can't share the expansion port."""
         from .asm6502 import Assembler
         files = self.files
-        names = sorted(files)
+        names = order or sorted(files)             # (1541 disks: each disk's files together)
         sym = self.symbols
         base = {"FNAME": sym["fname"], "FNLEN": sym["fnlen"], "LDF": sym["loadfile"],
                 "LDFDISK": sym["ldf_disk"], "START": sym["start"], "DIRN": len(names)}
@@ -1015,7 +1021,7 @@ class Builder:
         for n in names:                        # name[16] cached REU address[3] length[2] -[2]
             d += n.encode("latin-1")[:16].ljust(16, b"\0") + bytes(8)
         out += d + bytes(24)
-        if 0x0801 + len(out) > 0x8000:
+        if 0x0801 + len(out) > (screen_at or 0x8000):
             raise BuildError(["too many files for the REU start's directory"])
         big = [n for n in names if len(files[n]) - 2 > 0x5000]
         if big:                                # ("load everything now" reads each to $8000-$CFFF)
@@ -1222,6 +1228,12 @@ class Builder:
         open(os.path.join(out_dir, "XFER"), "wb").write(xf)     # (for CMD drives: in the ARC)
         size = sum(len(v) for v in files.values())
         self.log("%d files, %d KB; disk image %s" % (len(files), size // 1024, d81))
+        try:
+            d64s = self.write_1541(out_dir, files, base, title)
+        except BuildError as ex:                    # (the other builds are fine without it)
+            d64s = []
+            self.disk1541_folders = []
+            self.log("NO 1541 DISKS: " + "; ".join(ex.problems))
         from . import easyflash as EF
         used, cap, n, nmax = EF.fit(files)
         ef_note = "EasyFlash: %d KB of %d KB (%d%%), %d of %d files" % (used // 1024, cap // 1024,
@@ -1230,8 +1242,201 @@ class Builder:
             ef_note = "TOO BIG FOR AN EASYFLASH: " + ef_note
         elif used > cap * 9 // 10:
             ef_note = "NEARLY FULL - " + ef_note
-        return {"disk": disk, "d81": d81, "zip": z, "arc": arc, "folder": folder, "files": len(files),
+        return {"disk": disk, "d81": d81, "d64": d64s, "disks1541": self.disk1541_folders, "zip": z, "arc": arc, "folder": folder, "files": len(files),
                 "bytes": size, "easyflash": ef_note, "ef_fits": used <= cap and n <= nmax}
+
+    # ---------------------------------------------------------------- 1541 disks
+    BOOT_ONLY = ("BOOT", "GAME", "SPLASH", "SPLASHB", "REU", "RESTART", "TAVXFER")
+    START_ONLY = ("GAME2", "GAME3", "GAME4", "GAME5", "GAME6", "GAME7", "FONT", "ITEMS", "SPELLS")
+    RUNTIME = ("TAV", "TAV2", "ICONS", "TILES", "SPX", "WAGES", "STONES", "PAWNS", "START", "TAVSTART",
+               "TAVERNS", "TAVWIN")                 # (loaded while playing: on every disk, if they fit)
+
+    def disks_1541(self, files):
+        """Spread the files over 1541 disks -> [[names on disk 1], [disk 2], ...].
+        Disk 1: every file that isn't a map's own (the engine's, the start, the taverns') and room
+        for what the game writes; then the maps, nearest the start first, each with its wall set,
+        backdrop and pictures, on the first disk they fit on with the maps before them; each
+        other disk also gets the engine's files that fit (fewer swaps: a tavern, a spell, a save
+        game's loading).  BuildError if it can't be done."""
+        from .d64 import blocks, CAPACITY, DIR_ENTRIES
+        CAPACITY = getattr(self, "d64_capacity", CAPACITY)     # (tests: smaller disks, more of them)
+        pr = self.pr
+        maps = list(pr.maps)
+        idx = {n: i for i, n in enumerate(maps)}
+        uses = self.names.uses
+        own = {}                                  # map number -> its own files
+        for name, m in pr.maps.items():
+            i = idx[name]
+            fs = ["MAP%02d" % i]
+            if m.get("type", "dungeon") == "dungeon":
+                ws = m.get("wallset", "stone")
+                if ws in self.walls and "WALL%02d" % self.walls[ws] in files:
+                    fs.append("WALL%02d" % self.walls[ws])
+                b = self.backs.get((m.get("backdrop"), ws)) if m.get("backdrop") else None
+                if b is not None and "BACK%02d" % b in files:
+                    fs.append("BACK%02d" % b)
+            for kind, n in sorted(uses.get(name, ())):
+                if kind == "PIC" and "PIC%02d" % n in files:
+                    fs.append("PIC%02d" % n)
+            own[i] = fs
+        # pictures shown away from a map's events (the title, the start tavern, shops): disk 1's
+        glob_pics = set()
+        st = pr.doc.get("start", {}) or {}
+        for k in [pr.doc.get("title_picture", "title"), st.get("tavern_picture")] + \
+                 [sh.get("picture") for sh in pr.doc.get("shops", [])]:
+            if k and k.lower() in self.names.pics:
+                glob_pics.add("PIC%02d" % self.names.pics[k.lower()])
+        numbered = re.compile(r"^(MAP|WALL|BACK|PIC)\d\d$")
+        mapart = {f for fs in own.values() for f in fs}
+        engine = [k for k in files if not numbered.match(k) and k not in self.BOOT_ONLY]
+        engine += sorted(glob_pics)
+        runtime = [k for k in self.RUNTIME if k in files]
+        runtime += [k for k in engine if k not in runtime and k not in self.START_ONLY]
+        # what the game writes on disk 1: two saved games, the graveyard, the taverns' places
+        ntav = len(self.tavern_kinds()) + (1 if pr.doc.get("start", {}).get("tavern") else 0)
+        sg = blocks(bytes(1024)) + blocks(bytes(64 * 24)) + blocks(bytes(0x4f0)) + 2
+        res_blocks = 2 * sg + 1 + 2 + 20 + min(120, 10 * max(1, ntav))
+        res_entries = 2 * 4 + 1 + 1 + 20 + min(100, 10 * max(1, ntav))
+        disks = [{"names": [], "blocks": 0}]
+
+        def add(d, k):
+            if k not in d["names"]:
+                d["names"].append(k)
+                d["blocks"] += blocks(files[k])
+
+        def room(d, ks, extra_b=0, extra_e=0):
+            new = [k for k in dict.fromkeys(ks) if k not in d["names"]]
+            return (d["blocks"] + sum(blocks(files[k]) for k in new) + extra_b + 1 <= CAPACITY and
+                    len(d["names"]) + len(new) + extra_e + 1 <= DIR_ENTRIES)   # (+1: its file DISKn)
+        d1 = disks[0]
+        for k in ["BOOT"] + [k for k in self.BOOT_ONLY if k in files] + engine:
+            add(d1, k)
+        d1["reserve"] = (res_blocks, res_entries)
+        if not room(d1, [], res_blocks, res_entries):
+            raise BuildError(["the engine's files and room for saved games, the graveyard and the "
+                              "taverns don't fit on one 1541 disk (%d blocks)" % (d1["blocks"] + res_blocks)])
+        # the maps, nearest the start first (next maps and the maps their events go to)
+        smap = (st.get("map") or maps[0]).strip().lower()
+        start = next((i for n, i in idx.items() if n.lower() == smap), 0)
+        links = {i: [] for i in own}
+        for name, m in pr.maps.items():
+            for d_ in "NESW":
+                t = (m.get("neighbours", {}) or {}).get(d_)
+                if t and t.lower() in self.names.maps:
+                    links[idx[name]].append(self.names.maps[t.lower()])
+            links[idx[name]] += sorted(n for kind, n in uses.get(name, ()) if kind == "MAP")
+        order, seen = [], set()
+        for root in [start] + sorted(own):
+            q = [root]
+            while q:
+                i = q.pop(0)
+                if i in seen:
+                    continue
+                seen.add(i)
+                order.append(i)
+                q += links.get(i, [])
+        for i in order:
+            fs = own[i]
+            for d in disks:
+                rb, re_ = d.get("reserve", (0, 0))
+                if room(d, fs, rb, re_):
+                    break
+            else:
+                d = {"names": [], "blocks": 0}
+                if room(d, runtime + fs):                 # the files loaded while playing first
+                    for k in runtime:
+                        add(d, k)
+                elif not room(d, fs):
+                    raise BuildError(["map %s, with its wall set, backdrop and pictures, takes %d blocks: "
+                                      "more than a 1541 disk holds" % (maps[i], sum(blocks(files[k]) for k in fs))])
+                disks.append(d)
+            for k in fs:
+                add(d, k)
+        # numbered files no map's events name (on the first disk with room)
+        for k in sorted(files):
+            if numbered.match(k) and k not in mapart and k not in glob_pics:
+                for d in disks:
+                    rb, re_ = d.get("reserve", (0, 0))
+                    if room(d, [k], rb, re_):
+                        add(d, k)
+                        break
+                else:
+                    raise BuildError(["%s doesn't fit on the 1541 disks" % k])
+        # the files loaded while playing on each other disk, as many as fit (the most used first)
+        for d in disks[1:]:
+            for k in runtime:
+                if room(d, [k]):
+                    add(d, k)
+        if len(disks) > 8:
+            raise BuildError(["the adventure needs %d 1541 disks: 8 at most" % len(disks)])
+        return [d["names"] for d in disks]
+
+    def boot_1541(self, disks, files):
+        """BOOT: the 1541 start (engine/boot1541.s) with this set of disks' tables."""
+        from .asm6502 import Assembler
+        aid = self.pr.adventure_id().upper()
+        mname = "DISK1-" + aid
+        mapd = {}
+        for d, names in enumerate(disks):
+            for k in names:
+                if re.match(r"^MAP\d\d$", k):
+                    mapd[int(k[3:])] = d + 1
+        nmap = max(mapd) + 1 if mapd else 0
+        src = open(os.path.join(os.path.dirname(ENGINE), "boot1541.s")).read()
+        src += "mexp:   .byte %s, 0\n" % ", ".join("$" + aid[i:i + 2] for i in range(0, 8, 2))
+        src += 'mname:  .text "%s"\n' % mname
+        src += "pfx:\n"
+        for p in ("MAP", "WALL", "BACK", "PIC"):
+            src += '        .byte %d\n        .text "%s"\n' % (len(p), p.ljust(4, "_"))
+        src += "        .byte 0\ntab_MAP:\n"
+        if nmap:
+            src += "        .byte %s\n" % ", ".join(str(mapd.get(i, 1)) for i in range(nmap))
+        src += "hook_end:\n        .assert hook_end <= $0800, \"the 1541 start's resident part is too big\"\n"
+        a = Assembler({"NDISK": len(disks), "MNAMEN": len(mname), "NMAP": nmap,
+                       "LASTWALL": self.symbols["lastwall"], "LASTBACK": self.symbols["lastback"]})
+        a.assemble_text(src, 0x0801, "boot1541.s")
+        mem = a.mem
+        out = bytes(mem.get(k, 0) for k in range(0x0801, a.symbols["boot_end"]))
+        out += bytes(mem.get(k, 0) for k in range(0x0400, a.symbols["hook_end"]))
+        self.boot1541_symbols = a.symbols
+        return prg(0x0801, out)
+
+    def write_1541(self, out_dir, files, base, title):
+        """The adventure on 1541 disks: base_1.d64 ... (and a folder of each disk's files, disk1541/N,
+        for an emulator that takes folders).  -> [paths]"""
+        from .d64 import make_d64
+        files = dict(files)
+        files.pop("TAVXFER", None)                 # (XFER is for CMD drives)
+        files["BOOT"] = b"\x01\x08"                 # (its size: about the same - made below)
+        files["BOOT"] = self.boot_1541([["BOOT"]], files)
+        disks = self.disks_1541(files)
+        files["BOOT"] = self.boot_1541(disks, files)
+        order = [k for d in disks for k in d]
+        files["REU"] = self.reu_boot(order=list(dict.fromkeys(k for k in order if k in self.files)),
+                                     screen_at=0x3C00)
+        aid = self.pr.adventure_id().upper()
+        for p in os.listdir(out_dir):
+            if p.lower().endswith(".d64"):
+                os.remove(os.path.join(out_dir, p))
+        fold = os.path.join(out_dir, "disk1541")
+        if os.path.isdir(fold):
+            shutil.rmtree(fold)
+        paths = []
+        self.disk1541_folders = []
+        for n, names in enumerate(disks, 1):
+            mk = "DISK%d-%s" % (n, aid)
+            fl = [(k, files[k]) for k in names] + [(mk, prg(0x0400, bytes.fromhex(aid) + bytes([n])))]
+            nm = ("%s %d" % (title.upper()[:14].rstrip(), n))[:16] if len(disks) > 1 else title.upper()[:16]
+            path = os.path.join(out_dir, "%s_%d.d64" % (base, n) if len(disks) > 1 else base + ".d64")
+            free = make_d64(path, fl, nm, "A%d" % n)
+            paths.append(path)
+            sub = os.path.join(fold, str(n))
+            os.makedirs(sub)
+            self.disk1541_folders.append(sub)
+            for k, v in fl:
+                open(os.path.join(sub, k), "wb").write(v)
+            self.log("1541 disk %d of %d: %d files, %d blocks free" % (n, len(disks), len(fl), free))
+        return paths
 
     def write_crt(self, out_dir):
         """The EasyFlash cartridge (.crt) -> its path; raises easyflash.TooBig."""

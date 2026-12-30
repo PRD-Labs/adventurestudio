@@ -46,6 +46,10 @@ class C64:
               0xFFB1: "LISTEN", 0xFF93: "SECOND", 0xFFAE: "UNLSN",
               0xFFB4: "TALK", 0xFF96: "TKSA", 0xFFA5: "ACPTR", 0xFFAB: "UNTLK"}
 
+    # the KERNAL calls that go through a vector in RAM: the vector, and the ROM routine behind it
+    VECTORS = {"OPEN": (0x031A, 0xF34A), "LOAD": (0x0330, 0xF4A5), "SAVE": (0x0332, 0xF5ED)}
+    CORE = {0xF34A: "OPEN", 0xF4A5: "LOAD", 0xF5ED: "SAVE"}
+
     def __init__(self, disk_dir, seed=1):
         # a real C64 switches on with whatever its RAM happens to hold: random here, so the game
         # can never count on memory it hasn't written (C64EMU_RAMSEED=n repeats one start-up)
@@ -235,6 +239,8 @@ class C64:
         self.ram[0x400:0x800] = bytes([32]) * 0x400
         self.ram[0x288] = 0x04
         self.ram[0x314:0x31A] = bytes([0x31, 0xEA, 0x66, 0xFE, 0x47, 0xFE])
+        for a, v in self.VECTORS.values():                  # OPEN, LOAD and SAVE's vectors
+            self.ram[a], self.ram[a + 1] = v & 0xFF, v >> 8
         self.ram[0xBA] = device
 
     def boot(self, prg="GAME"):
@@ -276,12 +282,26 @@ class C64:
         n = n.split(",")[0]
         return n
 
-    def kernal(self, name):
+    def kernal(self, name, direct=False):
+        if name in self.VECTORS and not direct:
+            va, rom = self.VECTORS[name]
+            v = self.ram[va] | self.ram[va + 1] << 8
+            if v != rom:                        # a program's own routine first (the 1541 start's)
+                if name == "LOAD":
+                    self.ram[0xC3], self.ram[0xC4] = self.x, self.y
+                elif name == "SAVE":
+                    z = self.a
+                    self.ram[0xC1], self.ram[0xC2] = self.ram[z], self.ram[z + 1]
+                    self.ram[0xAE], self.ram[0xAF] = self.x, self.y
+                self.pc = v
+                return
         if name == "SETLFS":
             self.lfs = (self.a, self.x, self.y)
+            self.ram[0xB8], self.ram[0xBA], self.ram[0xB9] = self.a, self.x, self.y
         elif name == "SETNAM":
             ptr = self.x | self.y << 8
             self.name = bytes(self.ram[ptr:ptr + self.a])
+            self.ram[0xB7], self.ram[0xBB], self.ram[0xBC] = self.a, self.x, self.y
         elif name == "LOAD":
             fn = self._fname()
             path = self._find(fn)
@@ -389,6 +409,18 @@ class C64:
         hi = self.pull()
         self.pc = ((hi << 8) | lo) + 1
 
+    def core(self, name):
+        r = self.ram
+        self.lfs = (r[0xB8], r[0xBA], r[0xB9])
+        p = r[0xBB] | r[0xBC] << 8
+        self.name = bytes(r[p:p + r[0xB7]])
+        if name == "LOAD":
+            self.x, self.y = r[0xC3], r[0xC4]
+        elif name == "SAVE":
+            self.a = 0xC1
+            self.x, self.y = r[0xAE], r[0xAF]
+        self.kernal(name, direct=True)
+
     def _here(self):
         return os.path.join(self.disk, *self.cwd)
 
@@ -479,6 +511,10 @@ class C64:
                         self.kernal(self.KERNAL[pc])
                         n += 1
                         continue
+                elif 0xF34A <= pc <= 0xF5ED and pc in self.CORE and self.ram[1] & 2:  # the routines behind the vectors:
+                    self.core(self.CORE[pc])               # their arguments in zero page
+                    n += 1
+                    continue
                 op = self.read(pc)
                 self.pc = (pc + 1) & 0xFFFF
                 ops[op]()

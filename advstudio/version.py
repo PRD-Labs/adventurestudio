@@ -4,8 +4,8 @@ which build you are running."""
 PUBLISHER = "PRD Labs"
 VERSION = "1.1.0"
 STAGE = "BUG HUNT"          # BUG HUNT until it is declared a RELEASE CANDIDATE, then RELEASE
-BUILD = 60
-DATE = "2026-12-30"
+BUILD = 61
+DATE = "2026-12-31"
 
 
 def text():
