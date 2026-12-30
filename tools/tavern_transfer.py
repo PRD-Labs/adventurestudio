@@ -8,7 +8,8 @@ The files are the C64 game's own, as they are on the drive (with their load addr
     T<tavern name><0-9>         e.g. "TGREEN DRAGON0" (a PRG file)
     +0,1   load address ($A000)
     +2,3   "AC"
-    +4     version: 4 (3: no id; 2: also its kinds of magic carry a slot table of 60 bytes)
+    +4     version: 5 (the game's now: with the character's 2 random bytes and afflictions;
+           4, 3 and 2 are older games' files)
     +5     flags: bit 0 = the transfer marker - left in a transfer tavern
            ("transfer out" or "transfer in and out"), so free to go to another adventure
     +6..9  the adventure they were left in (its 8-digit mark, adventure.json "adventure_id")
@@ -37,7 +38,7 @@ def screen_to_text(b):
 
 def read(path):
     d = open(path, "rb").read()
-    if len(d) < 30 or d[2:4] != b"AC" or d[4] not in (2, 3, 4):
+    if len(d) < 30 or d[2:4] != b"AC" or d[4] not in (2, 3, 4, 5):
         return None
     c = d[10:42]
     return {"file": os.path.basename(path), "transfer": bool(d[5] & 1), "adventure": d[6:10].hex(),

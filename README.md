@@ -474,7 +474,7 @@ copying their file to the next adventure's drive, named after its inbound tavern
 `tools/tavern_transfer.py` lists who may transfer and does the copying, and its notes describe
 the file for other programs:
 
-    T<tavern><0-9>   +2 "AC"  +4 version 2  +5 flags (bit 0: the transfer marker)
+    T<tavern><0-9>   +2 "AC"  +4 version 5  +5 flags (bit 0: the transfer marker)
                      +6..9 the adventure's mark  +10 the character (name, class, level ...)
 
 When characters do arrive, what they bring
