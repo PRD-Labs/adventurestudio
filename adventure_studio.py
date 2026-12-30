@@ -3055,6 +3055,13 @@ class ShopScreen(RecordScreen):
         for t, cmd in (("Add", self.add_ware), ("Change", self.change_ware), ("Remove", self.remove_ware),
                        ("Up", lambda: self.move_ware(-1)), ("Down", lambda: self.move_ware(1))):
             button(bb, t, cmd).pack(side="left", padx=1)
+        pp = tk.Frame(w, bg=BG)                       # a shop's prices from the items' worth
+        pp.grid(row=6, column=1, columnspan=2, sticky="w", padx=6, pady=4)
+        self.w_pct = tk.StringVar(value="100")
+        label(pp, "PRICES AT", font=FONT_S).pack(side="left")
+        entry(pp, self.w_pct, 5).pack(side="left", padx=2)
+        label(pp, "% OF WORTH", font=FONT_S).pack(side="left")
+        button(pp, "Set every price", self.set_prices).pack(side="left", padx=4)
         button(w, "Show the script", self.show_script).grid(row=4, column=1, columnspan=2, sticky="w", padx=6)
         self.w_msg = label(w, "", fg=GREY, font=FONT_S)
         self.w_msg.grid(row=5, column=1, columnspan=2, sticky="w", padx=6)
@@ -3074,6 +3081,8 @@ class ShopScreen(RecordScreen):
             self.v["picture"].set(rec.get("picture") or "(none)")
             self.v["kind"].set(rec.get("kind", "shop"))
             self.v["markup"].set(str(rec.get("markup", 100)))
+            if getattr(self, "w_pct", None) is not None:
+                self.w_pct.set(str(rec.get("price_pct", 100)))
         self.show_wares()
 
     def commit(self):
@@ -3125,10 +3134,47 @@ class ShopScreen(RecordScreen):
         self.w_item.set(wv["item"])
         self.w_price.set(MONEY.fmt(self.ware_price(wv)))
 
+    def price_pct(self):
+        try:
+            return max(1, min(1000, int(self.w_pct.get())))
+        except (ValueError, AttributeError):
+            return None
+
     def default_price(self):
+        """A ware just picked: its worth, at the shop's % (the % box)."""
         it = next((x for x in self.pr.items if x["name"] == self.w_item.get()), None)
         if it:
-            self.w_price.set(MONEY.fmt(SHOPS.value_of(it)))
+            pct = self.price_pct() or 100
+            self.w_price.set(MONEY.fmt(min(65535, (SHOPS.value_of(it) * pct + 50) // 100)))
+
+    def set_prices(self):
+        """Every ware's price = its item's worth x the %: a starting point, each price can be
+        changed after (Change) - the % is only kept for the next wares added."""
+        if self.cur is None:
+            return
+        pct = self.price_pct()
+        if pct is None:
+            self.app.say("the % is a whole number: 100 is the items' worth, 150 half as much again", RED)
+            return
+        rec = self.records()[self.cur]
+        wares = rec.get("items", [])
+        if wares and not messagebox.askyesno(APP, "Set the price of all %d wares to %d%% of their worth?\n"
+                                             "Prices you typed for this shop are replaced." % (len(wares), pct)):
+            return
+        items = {x["name"]: x for x in self.pr.items}
+        top = 0
+        for wv in wares:
+            it = items.get(wv.get("item"))
+            if it:
+                p = (SHOPS.value_of(it) * pct + 50) // 100
+                top = max(top, p)
+                wv["price_d"] = min(65535, p)
+                wv.pop("price", None)
+        rec["price_pct"] = pct
+        self.app.changed()
+        self.show_wares(self.ware_sel())
+        self.app.say("prices set to %d%% of worth%s - change any one with Change" %
+                     (pct, " (some capped at £273 1s 3d)" if top > 65535 else ""), GREEN)
 
     def read_ware(self):
         name = self.w_item.get().strip()

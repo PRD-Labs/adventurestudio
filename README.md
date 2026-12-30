@@ -201,6 +201,12 @@ shop with one line:
 
     shop Brom's Smithy
 
+So that shops don't all charge the same, *Prices at ... % of worth* and **Set every price** (under
+the wares) price every ware from its item's worth: 150 for the only shop for miles, 80 for a
+village market. It is a starting point - each price can still be changed on its own (pick the
+ware, type the price, *Change*) - and the shop keeps the % for the wares added after. What it pays
+back (*Pays*) is a part of its own prices, so a dear shop pays more too unless that is lowered.
+
 **The pawnbroker.** Set a shop's *Kind* to *pawnbroker* and it becomes one: he buys anything
 the party carries, at *Pays (% of price)* of its worth, and sells what he has bought at
 *Pawnbroker sells at* % of its worth, from a shelf of 16 places ("FOR SALE": a letter buys one,
