@@ -8,11 +8,11 @@
         jmp ovload              ; $b20c
         jmp ovtitle             ; $b20f
         jmp ovcont              ; $b212
-        jmp sellmode            ; $b215
+        jmp winsave             ; $b215
         .include "tavern.s"
         .include "tavern2.s"
         .include "grave.s"
         .include "saveload.s"
-        .include "sell.s"
+        .include "pwio.s"
 tav_end:
         .assert tav_end <= engine9, "the tavern is too big (GAME7 is at $cb00)"

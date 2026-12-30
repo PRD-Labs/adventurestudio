@@ -146,7 +146,7 @@ One statement per line; `if ... else ... end` blocks; `#` starts a comment.
 | `ask "What is the word?"` | The player types an answer (12 letters at most): then `if answer ...`. |
 | `block` | Push the party back to where it came from (locked doors, guards). |
 | `stop` | End the event. |
-| `win game` / `lose game` | End the adventure. |
+| `win game` / `lose game` | End the adventure. Winning leaves the party in the win tavern first (see *The win tavern*). |
 
 Conditions (any can start with `not`): `choice N`, `flag NAME`, `has ITEM`, `money >= £1 10s`,
 `counter NAME >= N`, `chance 30` (percent), `won`, `fled`, `paid`, `result N` (after `trade`),
@@ -482,8 +482,41 @@ that this adventure hasn't got is added to it, matched by name: new items (63 in
 (40) and new kinds of magic (4), kept in the saved game from then on (its I and S files are saved
 with it). A spell brought in this way works as it did but has no words or script of its own.
 
+**The win tavern.** `win game` leaves the whole party in the *win tavern* before the adventure
+ends: a transfer tavern (with the marker), set in *Adventure settings -> Winning the game
+leaves the party in* (new projects: **Heroes Rest**; empty: nowhere). It needn't be a tavern of
+this adventure at all - the heroes wait there for the next adventure that has a *transfer in and
+out* tavern of the same name. The tavern editor shows it as (WIN). Up to 10 wait in one tavern.
+
+**XFER on a CMD drive.** The ARC package also holds **XFER**, a C64 program that does on a CMD
+HD (RAMLink, FD) what one shared save disk does. Unpack each adventure into its own directory,
+all side by side in one directory, then from any of them `LOAD"XFER",<device>` and `RUN`. Each
+adventure's **TAVXFER** file (written by the studio) gives its mark, its title and its taverns
+with their kinds - one adventure's *transfer out* tavern can be another's *transfer in and out*.
+XFER finds the characters each adventure left in its transfer taverns (only its own: not ones
+others put there) and puts them in the *transfer in and out* taverns of the same name in the
+others:
+
+    C - copy them to every such adventure (the originals stay: as on one shared save disk)
+    M - move them: for each, pick the adventure; the original is scratched
+
+A character already in a tavern isn't put there twice, a full tavern (10) is skipped, and the
+drive is left in the directory XFER started in. On a 1581 or SD2IEC there is nothing to do: one
+disk holding the adventures (or one save disk) already shares the taverns.
+
 On an EasyFlash the tavern's characters are kept on the drive picked at start-up, like saved
 games.
+
+### Starting from scratch: RESTART
+
+The game keeps things on its drive between plays: the saved games, the graveyard, the
+pawnbrokers' shelves and the characters left in taverns. Every disk build (the .d81, the ARC,
+the files) has **RESTART**: `LOAD"RESTART",<device>` and `RUN` asks about each - *the saved
+games? the graveyard? the pawnbrokers' shelves? the characters waiting in taverns? the heroes who
+won, in the win tavern?* - then once more (*they cannot be brought back*), and scratches what was
+picked, of this adventure only: other adventures' saves and characters on the same disk stay,
+and so do characters that came from other adventures. For an EasyFlash game, copy RESTART to
+the save disk and run it there.
 
 ### The graveyard plane
 

@@ -124,6 +124,48 @@ tavern:
         jsr scan
         jmp @draw
 
+; ---- the adventure won: the whole party to the win tavern (file TAVWIN: its name, as TAVSTART),
+; a transfer tavern - so they can go on to another adventure
+winsave:
+        jsr ldfix
+        .word n_tvwin, TVNAME
+        bcs @r
+        lda #1
+        sta TVTYPE
+        jsr scan
+        lda #0
+        sta tv_ch
+@c:     ldx tv_ch
+        cpx S_NPC
+        bcs @r
+        ldx #0
+@f:     lda here,x
+        beq @free
+        inx
+        cpx #10
+        bne @f
+        rts                     ; (full)
+@free:  inc here,x
+        stx tv_k
+        ldx tv_ch
+        jsr export
+        ldx tv_k
+        jsr tvfname
+        lda #<XBUF
+        sta p1
+        lda #>XBUF
+        sta p1+1
+        ldx tvzp
+        ldy tvzp+1
+        jsr savefile
+        lda #1
+        jsr dirtyset
+        inc tv_ch
+        bne @c
+@r:     rts
+n_tvwin:.text "TAVWIN"
+        .byte 0
+
 ; fname = T + the tavern's name + place X
 tvfname:
         txa

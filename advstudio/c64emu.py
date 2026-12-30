@@ -57,6 +57,8 @@ class C64:
         self.ram[0] = 0x2F
         self.ram[1] = 0x37
         self.disk = disk_dir
+        self.cwd = []           # a CMD drive's current subdirectory (CD), as folders of the disk's
+        self.printed = bytearray()      # what went out through CHROUT (programs without a screen of their own)
         self.a = self.x = self.y = 0
         self.sp = 0xFF
         self.p = U | I
@@ -283,7 +285,15 @@ class C64:
         elif name == "LOAD":
             fn = self._fname()
             path = self._find(fn)
-            if path is None:
+            if self.name[:1] == b"$":
+                d = self._listing(self.name.decode("latin1")[1:].split(":", 1)[-1] if b":" in self.name else "")
+                addr = 0x0401 if self.lfs[2] else (self.x | self.y << 8)
+                self.ram[addr:addr + len(d) - 2] = d[2:]
+                end = addr + len(d) - 2
+                self.x, self.y = end & 0xFF, end >> 8
+                self.p &= ~C
+                self.log.append("LOAD $ -> $%04X-$%04X" % (addr, end))
+            elif path is None:
                 self.a = 4
                 self.p |= C
                 self.log.append("LOAD %s: not found" % fn)
@@ -306,7 +316,7 @@ class C64:
                 self.a = 0
                 self.log.append("SAVE %s: file exists" % fn)
             else:
-                with open(os.path.join(self.disk, fn), "wb") as f:
+                with open(os.path.join(self._here(), fn), "wb") as f:
                     f.write(bytes([start & 0xFF, start >> 8]) + bytes(self.ram[start:end]))
                 self.p &= ~C
                 self.log.append("SAVE %s $%04X-$%04X" % (fn, start, end))
@@ -314,12 +324,7 @@ class C64:
             lfn, dev, sa = self.lfs
             n = self.name.decode("latin1")
             if sa == 15:
-                if n.upper().startswith("S0:") or n.upper().startswith("S:"):
-                    p = self._find(n.split(":", 1)[1])
-                    if p:
-                        os.remove(p)
-                    self.log.append("SCRATCH %s" % n)
-                self.files[lfn] = ("cmd", b"00, OK,00,00\r", 0, n)
+                self.files[lfn] = ("cmd", self._dos(n), 0, n)
             else:
                 p = self._find(self._fname())
                 if p is None:
@@ -353,7 +358,7 @@ class C64:
             else:
                 self.a = 13
         elif name == "CHROUT":
-            pass
+            self.printed.append(self.a)
         elif name in ("TALK", "TKSA", "UNTLK"):
             if name == "TALK":
                 self.ram[0x90] = 0
@@ -384,14 +389,78 @@ class C64:
         hi = self.pull()
         self.pc = ((hi << 8) | lo) + 1
 
+    def _here(self):
+        return os.path.join(self.disk, *self.cwd)
+
     def _find(self, fn):
         fn = fn.strip()
-        if not os.path.isdir(self.disk):
+        d = self._here()
+        if not os.path.isdir(d):
             return None
-        for f in os.listdir(self.disk):
-            if f.upper() == fn.upper():
-                return os.path.join(self.disk, f)
+        for f in os.listdir(d):
+            if f.upper() == fn.upper() and os.path.isfile(os.path.join(d, f)):
+                return os.path.join(d, f)
         return None
+
+    @staticmethod
+    def _match(pat, name):
+        """A CBM DOS file pattern: * the rest, ? any one letter."""
+        pat, name = pat.upper(), name.upper()
+        for i, c in enumerate(pat):
+            if c == "*":
+                return True
+            if i >= len(name) or (c != "?" and c != name[i]):
+                return False
+        return len(pat) == len(name)
+
+    def _listing(self, pat):
+        """LOAD"$" as a drive sends it: BASIC lines (dummy links) - the header, an entry a line
+        (blocks, "NAME", PRG or DIR) and BLOCKS FREE."""
+        out = bytearray([1, 4])
+        def line(num, text):
+            out.extend(bytes([1, 1, num & 255, num >> 8]) + text + b"\0")
+        line(0, b'\x12"' + b"ADVENTURES".ljust(16) + b'" CM 1H')
+        d = self._here()
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            p = os.path.join(d, f)
+            if pat and not self._match(pat, f):
+                continue
+            isdir = os.path.isdir(p)
+            n = 0 if isdir else (os.path.getsize(p) + 253) // 254
+            q = ('"' + f.upper() + '"').encode("latin1")
+            line(n, b" " * (4 - len(str(n))) + q + b" " * (18 - len(q)) + (b"DIR" if isdir else b"PRG"))
+        line(9999, b"BLOCKS FREE.")
+        out += b"\0\0"
+        return bytes(out)
+
+    def _dos(self, n):
+        """A command to a drive (channel 15): S scratch, CD (a CMD drive's directories)."""
+        u = n.upper()
+        if u.startswith("S0:") or u.startswith("S:"):
+            for pat in n.split(":", 1)[1].split(","):
+                d = self._here()
+                for f in os.listdir(d) if os.path.isdir(d) else []:
+                    if self._match(pat, f) and os.path.isfile(os.path.join(d, f)):
+                        os.remove(os.path.join(d, f))
+            self.log.append("SCRATCH %s" % n)
+        elif u.startswith("CD"):
+            a = n[2:]
+            if a in ("\x5f", ":\x5f"):                 # (CD and the left arrow: up a level)
+                self.cwd = self.cwd[:-1]
+            elif a.startswith("//"):
+                self.cwd = [x for x in a[2:].split("/") if x]
+            else:
+                want = a.lstrip(":").strip("/")
+                d = self._here()
+                for f in os.listdir(d):
+                    if f.upper() == want.upper() and os.path.isdir(os.path.join(d, f)):
+                        self.cwd = self.cwd + [f]
+                        break
+                else:
+                    self.log.append("CD %s: no such directory" % a)
+                    return b"39,DIRECTORY NOT FOUND,00,00\r"
+            self.log.append("CD %s -> /%s" % (a, "/".join(self.cwd)))
+        return b"00, OK,00,00\r"
 
     # ---------------------------------------------------------------- running
     def run(self, max_steps=None):

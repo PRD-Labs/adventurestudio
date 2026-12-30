@@ -219,8 +219,17 @@ def engine_files():
     for k in addrs:
         data[k - 0xB200] = t.mem[k]
     out["TAV"] = prg(0xB200, bytes(data))
+    # the second overlay (TAV2: shops buying from the party, the pawnbrokers), in the same room
+    t2 = Assembler(dict(sym))
+    t2.assemble_file(os.path.join(os.path.dirname(ENGINE), "tav2ovl.s"), 0xB200)
+    addrs = [k for k in t2.mem if 0xB200 <= k < 0xD000]
+    data = bytearray(max(addrs) - 0xB200 + 1)
+    for k in addrs:
+        data[k - 0xB200] = t2.mem[k]
+    out["TAV2"] = prg(0xB200, bytes(data))
     sym = dict(sym)
     sym["tav_end"] = t.symbols["tav_end"]
+    sym["tav2_end"] = t2.symbols["tav2_end"]
     return out, sym
 
 
@@ -813,6 +822,21 @@ class Builder:
                 t[0] = len(nm)
                 t[1:1 + len(nm)] = nm.encode("ascii")
                 self.files["TAVSTART"] = prg(0xB110, bytes(t))
+        # the win tavern: where the party is left when the adventure is won (TAVWIN, as TAVSTART)
+        wtv = pr.doc.get("win_tavern", "Heroes Rest")
+        if (wtv or "").strip():
+            from .script import tavern_id
+            nm = tavern_id(wtv)
+            if not nm:
+                self.problem("settings", "the win tavern needs a name (letters A-Z, 0-9 and spaces)")
+            else:
+                if nm not in self.names.taverns:
+                    self.names.taverns.append(nm)
+                t = bytearray(16)
+                t[0] = len(nm)
+                t[1:1 + len(nm)] = nm.encode("ascii")
+                self.files["TAVWIN"] = prg(0xB110, bytes(t))
+                self.win_tavern = nm
         # the taverns, so that loading a game can find the files of the party's characters
         tv = bytes([min(30, len(self.names.taverns))])
         for t in self.names.taverns[:30]:
@@ -966,10 +990,73 @@ class Builder:
             raise BuildError(["%s is too big for the REU start (20K at most)" % ", ".join(big)])
         return prg(0x0801, bytes(out))
 
+    def tavern_kinds(self):
+        """[(tavern id, kind)]: 0 an ordinary tavern, 1 transfer out, 2 transfer in and out (where
+        an adventure says it both ways, the more open); the win tavern is at least out."""
+        from .script import find_taverns
+        out = []
+        for tid, t in find_taverns(self.pr).items():
+            out.append([tid, max([pl[5] for pl in t["places"]] + [0])])
+        w = getattr(self, "win_tavern", None)
+        if w:
+            for t in out:
+                if t[0] == w:
+                    t[1] = max(t[1], 1)
+                    break
+            else:
+                out.append([w, 1])
+        return [tuple(t) for t in out][:31]
+
+    @staticmethod
+    def _asm_text(t):
+        """Text for the helper programs' .text: capitals, no quotes."""
+        return re.sub(r"[^A-Z0-9 .,!?:;()/-]", "", (t or "").upper())
+
+    def restart_prg(self):
+        """RESTART (the disk and the ARC): clears what the player picks of what this adventure
+        keeps on its drive between plays (tools/restart.s), and none of other adventures'."""
+        from .asm6502 import Assembler
+        tools = os.path.join(os.path.dirname(ENGINE), "tools")
+        aid = self.pr.adventure_id().upper()
+        w = getattr(self, "win_tavern", None)
+        tavs = [t for t, k in self.tavern_kinds() if t != w]
+        src = open(os.path.join(tools, "restart.s")).read()
+        src += '\ntitle:  .text "%s"\n        .byte 0\n' % self._asm_text(self.pr.doc.get("title", ""))[:30]
+        src += "advid:  .byte %s\n" % ", ".join("$" + aid[i:i + 2] for i in range(0, 8, 2))
+        src += 'hexid:  .text "%s"\n        .byte 0\n' % aid
+        src += "ntav:   .byte %d\ntavs:\n" % len(tavs)
+        for t in tavs:
+            src += '        .text "%s"\n        .byte 0\n' % t
+        src += ("winn:   .text \"%s\"\n        .byte 0\n" % w) if w else "winn:   .byte 0\n"
+        return self._tool_prg(src, "restart.s")
+
+    @staticmethod
+    def _tool_prg(src, name):
+        from .asm6502 import Assembler
+        tools = os.path.join(os.path.dirname(ENGINE), "tools")
+        src = src.replace('.include "lib.s"', open(os.path.join(tools, "lib.s")).read())
+        a = Assembler(None)
+        a.assemble_text(src, 0x0801, name)
+        hi = max(a.mem)
+        return prg(0x0801, bytes(a.mem.get(k, 0) for k in range(0x0801, hi + 1)))
+
+    def tavxfer(self):
+        """TAVXFER, for XFER on a CMD drive: the adventure's id, title and its taverns with
+        their kinds.  id[4] title[16] n, then n x (kind, name[15] with 0s after it)."""
+        d = bytearray(bytes.fromhex(self.pr.adventure_id()))
+        d += self._asm_text(self.pr.doc.get("title", "")).encode("ascii")[:16].ljust(16, b" ")
+        tk = self.tavern_kinds()
+        d.append(len(tk))
+        for t, k in tk:
+            d += bytes([k]) + t.encode("ascii")[:14].ljust(15, b"\0")
+        return prg(0xC000, bytes(d))
+
     def write(self, out_dir):
         files = self.build() if not self.files else self.files
         files = dict(files)
         files["REU"] = self.reu_boot()                 # (the disk and the ARC: not the cartridge)
+        files["RESTART"] = self.restart_prg()
+        files["TAVXFER"] = self.tavxfer()
         disk = os.path.join(out_dir, "disk")
         os.makedirs(disk, exist_ok=True)
         for f in os.listdir(disk):
@@ -994,7 +1081,9 @@ class Builder:
         for f in os.listdir(out_dir):
             if f.upper().endswith(".ARC"):
                 os.remove(os.path.join(out_dir, f))
-        open(arc, "wb").write(arc250.make_archive([(k, files[k]) for k in order], folder))
+        xf = self._tool_prg(open(os.path.join(os.path.dirname(ENGINE), "tools", "xfer.s")).read(), "xfer.s")
+        open(arc, "wb").write(arc250.make_archive([(k, files[k]) for k in order] + [("XFER", xf)], folder))
+        open(os.path.join(out_dir, "XFER"), "wb").write(xf)     # (for CMD drives: in the ARC)
         size = sum(len(v) for v in files.values())
         self.log("%d files, %d KB; disk image %s" % (len(files), size // 1024, d81))
         from . import easyflash as EF

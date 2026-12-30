@@ -1021,6 +1021,42 @@ def tavern_id(name):
     return re.sub(r" +", " ", t)[:14]
 
 
+TAVERN_LINE = re.compile(r"^(\s*)tavern\s+(.+?)(?:\s*[,:]?\s+transfer\s+(out|in\s+and\s+out|out\s+and\s+in|both))?\s*$",
+                         re.I)
+
+
+def find_taverns(pr):
+    """Every tavern line in the adventure's events: {tavern id: {"names": {as written},
+    "places": [(map, event id, event name, x, y, kind)]}} in the order they come, and the start
+    tavern (from the settings) marked."""
+    out = {}
+    for mname in pr.map_names():
+        for e in pr.maps[mname].get("events", []):
+            for line in (e.get("script") or "").split("\n"):
+                m = TAVERN_LINE.match(line)
+                if not m:
+                    continue
+                tid = tavern_id(m.group(2))
+                if not tid:
+                    continue
+                k = 0 if not m.group(3) else (1 if m.group(3).lower() == "out" else 2)
+                t = out.setdefault(tid, {"names": set(), "places": [], "start": False})
+                t["names"].add(m.group(2).strip())
+                t["places"].append((mname, e.get("id"), e.get("name", ""), e.get("x", 0), e.get("y", 0), k))
+    st = (pr.doc.get("start", {}) or {}).get("tavern") or ""
+    if st.strip():
+        tid = tavern_id(st)
+        t = out.setdefault(tid, {"names": set(), "places": [], "start": False})
+        t["names"].add(st.strip())
+        t["start"] = True
+    w = pr.doc.get("win_tavern", "Heroes Rest")
+    if (w or "").strip() and tavern_id(w):
+        t = out.setdefault(tavern_id(w), {"names": set(), "places": [], "start": False})
+        t["names"].add(w.strip())
+        t["win"] = True
+    return out
+
+
 def check(text, names):
     """[(line, message)] of the errors in a script (empty when it compiles)."""
     try:

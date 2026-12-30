@@ -950,8 +950,12 @@ op_rest:
         rts
 
 op_endgame:
-        jsr fetch
-        jsr pause
+        jsr fetch               ; 0 won: the party to the win tavern (winsave, in TAV)
+        cmp #0
+        bne @p
+        lda #$15
+        jsr tavrun
+@p:     jsr pause
         lda #1
         sta gameover
         sec

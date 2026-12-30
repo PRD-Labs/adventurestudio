@@ -561,6 +561,13 @@ class SettingsScreen(Screen):
         entry(r2b, self.v["stav"], 18).pack(side="left", padx=4)
         label(r2b, "(ROLL UP CHARACTERS, OR KEEP THE PARTY BELOW; EMPTY: STRAIGHT TO THE MAP)",
               fg=GREY, font=FONT_S).pack(side="left")
+        r2c = tk.Frame(top, bg=BG)
+        r2c.pack(anchor="w", padx=6, pady=2)
+        self.v["wtav"] = tk.StringVar(value=d.get("win_tavern", "Heroes Rest"))
+        label(r2c, "Winning the game leaves the party in", font=FONT_S).pack(side="left")
+        entry(r2c, self.v["wtav"], 18).pack(side="left", padx=4)
+        label(r2c, "(A TRANSFER TAVERN: THEY CAN GO ON TO ANOTHER ADVENTURE; EMPTY: NOWHERE)",
+              fg=GREY, font=FONT_S).pack(side="left")
         r3 = tk.Frame(top, bg=BG)
         r3.pack(anchor="w", padx=6, pady=4)
         cbt = d.get("combat", {})
@@ -797,6 +804,7 @@ class SettingsScreen(Screen):
         new["splash"] = {"art": "" if art == SPLASH_DEFAULT else art, "seconds": secs}
         new["combat"] = {"floor": self.v["cfloor"].get(), "obstacle": none(self.v["cobst"].get())}
         new["clear_drive_errors"] = self.v["drverr"].get() != "leave it"
+        new["win_tavern"] = self.v["wtav"].get().strip()
         new["colours"] = {k: (self.v["col_" + k].get() if self.v["col_" + k].get() in G.NAMES[1:8] else "cyan")
                           for k in ("frame", "heading")}
         for k, v in new.items():
@@ -2249,36 +2257,7 @@ class StonesScreen(Screen):
 
 
 TAVERN_KINDS = ["plain", "transfer out", "transfer in and out"]
-TAVERN_LINE = re.compile(r"^(\s*)tavern\s+(.+?)(?:\s*[,:]?\s+transfer\s+(out|in\s+and\s+out|out\s+and\s+in|both))?\s*$",
-                         re.I)
-
-
-def find_taverns(pr):
-    """Every tavern line in the adventure's events: {tavern id: {"names": {as written},
-    "places": [(map, event id, event name, x, y, kind)]}} in the order they come, and the start
-    tavern (from the settings) marked."""
-    from advstudio.script import tavern_id
-    out = {}
-    for mname in pr.map_names():
-        for e in pr.maps[mname].get("events", []):
-            for line in (e.get("script") or "").split("\n"):
-                m = TAVERN_LINE.match(line)
-                if not m:
-                    continue
-                tid = tavern_id(m.group(2))
-                if not tid:
-                    continue
-                k = 0 if not m.group(3) else (1 if m.group(3).lower() == "out" else 2)
-                t = out.setdefault(tid, {"names": set(), "places": [], "start": False})
-                t["names"].add(m.group(2).strip())
-                t["places"].append((mname, e.get("id"), e.get("name", ""), e.get("x", 0), e.get("y", 0), k))
-    st = (pr.doc.get("start", {}) or {}).get("tavern") or ""
-    if st.strip():
-        tid = tavern_id(st)
-        t = out.setdefault(tid, {"names": set(), "places": [], "start": False})
-        t["names"].add(st.strip())
-        t["start"] = True
-    return out
+from advstudio.script import TAVERN_LINE, find_taverns      # (the tavern editor's)
 
 
 class TavernScreen(Screen):
@@ -2343,7 +2322,7 @@ class TavernScreen(Screen):
             bad = len(kinds) > 1 or len(t["names"]) > 1
             problems += bad
             kind = TAVERN_KINDS[kinds.pop()] if len(kinds) == 1 else ("MIXED KINDS" if kinds else "-")
-            tag = "  (START)" if t["start"] else ""
+            tag = ("  (START)" if t["start"] else "") + ("  (WIN)" if t.get("win") else "")
             self.lb.insert("end", "%-16s %-19s %d%s" % (tid, kind, len(t["places"]), tag))
             if bad:
                 try:
@@ -2391,8 +2370,12 @@ class TavernScreen(Screen):
             notes.append("ITS EVENTS GIVE IT DIFFERENT KINDS: SET ONE EVERYWHERE.")
         if t["start"]:
             notes.append("A NEW GAME STARTS HERE (ADVENTURE SETTINGS).")
+        if t.get("win"):
+            notes.append("WINNING THE GAME LEAVES THE PARTY HERE, FREE TO GO ON TO ANOTHER ADVENTURE (SETTINGS).")
         if not t["places"]:
-            notes.append("NO EVENT OPENS IT: ONLY THE START OF A NEW GAME.")
+            notes.append("NO EVENT OPENS IT: " + ("ONLY THE START OF A NEW GAME." if t["start"] else
+                                                  "THE HEROES WAIT HERE FOR ANOTHER ADVENTURE'S TAVERN OF THE SAME NAME."
+                                                  if t.get("win") else "NOTHING."))
         self.msg.config(text="\n".join(notes), fg=RED if len(t["names"]) > 1 or len(set(kinds)) > 1 else GREY)
 
     def _rewrite(self, fn):
@@ -2433,6 +2416,10 @@ class TavernScreen(Screen):
         st = self.pr.doc.get("start", {}) or {}
         if st.get("tavern") and tavern_id(st["tavern"]) == self.cur:
             st["tavern"] = new
+            n += 1
+        w = self.pr.doc.get("win_tavern", "Heroes Rest")
+        if (w or "").strip() and tavern_id(w) == self.cur:
+            self.pr.doc["win_tavern"] = new
             n += 1
         if n:
             self.app.changed()

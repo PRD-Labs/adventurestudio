@@ -1,0 +1,32 @@
+; the second overlay (file TAV2), in the same room as the tavern's (TAV): the screens of a shop
+; buying from the party and of the pawnbrokers.  Assembled on its own with the engine's symbols.
+        * = $b200
+        jmp sellmode            ; $b200
+        .include "sell.s"
+        .include "pwio.s"
+; fname = the name at A/X + the adventure's id in hex -> Y its length (as grave.s's, in TAV)
+gadv:   jsr fixname
+        ldy fnlen
+        ldx #0
+@h:     lda S_ADVID,x
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        jsr @dig
+        lda S_ADVID,x
+        and #15
+        jsr @dig
+        inx
+        cpx #4
+        bne @h
+        rts
+@dig:   cmp #10
+        bcc @n
+        adc #6
+@n:     adc #$30
+        sta fname,y
+        iny
+        rts
+tav2_end:
+        .assert tav2_end <= engine9, "the second overlay is too big"

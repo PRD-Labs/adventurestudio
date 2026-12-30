@@ -1270,7 +1270,9 @@ op_tavern:                      ; length, name (PETSCII)
         jsr fetch               ; 0 an ordinary tavern, 1 transfer out, 2 transfer in and out
         sta TVTYPE
         lda #0                  ; the overlay's entry: 0 tavern, 3 graveyard, 6 burial
-tavrun: sta @go+1
+tavrun: ldx #0                  ; (TAV; tav2run: TAV2, the shops' selling and the pawnbrokers)
+tvr:    stx n_tav+3
+        sta @go+1
         jsr ldfix
         .word n_tav, TAVOVL
         bcs @w
@@ -1283,19 +1285,11 @@ tavrun: sta @go+1
         .word WALLB
 @r:     clc
         rts
-op_sellmode:                    ; a shop buying from the party: sell.s, in the tavern overlay
-        lda #$15
-        bne tavrun
-op_graveyard:                   ; the shovel's item number (0: none)
-        jsr fetch
-        sta TVTYPE
-        lda #3
-        bne tavrun
-burial: lda #6                  ; the fallen party to the graveyard plane
-        bne tavrun
+tav2run:ldx #'2'
+        bne tvr
 
 TVNAME  = $b110
 TVTYPE  = $b11f
 TAVOVL  = $b200
 n_tav:  .text "TAV"
-        .byte 0
+        .byte 0, 0

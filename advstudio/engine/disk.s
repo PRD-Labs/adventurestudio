@@ -30,6 +30,17 @@ kerr:   bcc @r                  ; (an error: the drive's error channel read, so 
         sec
 @r:     rts
 
+op_sellmode:                    ; a shop buying from the party, or a pawnbroker: sell.s (TAV2)
+        lda #0
+        jmp tav2run
+op_graveyard:                   ; the shovel's item number (0: none)
+        jsr fetch
+        sta TVTYPE
+        lda #3
+        jmp tavrun
+burial: lda #6                  ; the fallen party to the graveyard plane
+        jmp tavrun
+
 ; read the drive's error channel to its end (the message itself isn't needed)
 ec_on:  .byte 1                 ; (the studio: 0 leaves the drive's light flashing)
 errclr: lda ec_on
