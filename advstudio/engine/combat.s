@@ -1629,8 +1629,10 @@ cb_close:
         .word n_tiles, TILEB
         lda MP_BACK
         cmp #255
-        beq @nb
-        jsr backname
+        bne @lb
+        sta lastback            ; (no backdrop here: the one that was at $e000 is gone - the
+        beq @nb                 ;  next map with one loads it again)
+@lb:    jsr backname
         jsr ldat
         .word BACKB
 @nb:    lda lastwall
