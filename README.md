@@ -624,6 +624,13 @@ there and their grave number. Read one (A-J; SPACE for more). Only if someone in
 **Shovel** (an item of that name; `graveyard with Spade` names another) does the stone add *THE
 SOIL LOOKS SOFT.*, with a plain **D:...** on the menu - and **D** digs it up: the body joins the
 party - dead, but with all their money and things - and the grave is left open (grey) and saved.
+
+**Burying your own.** One of the party's dead can be laid to rest without waiting for the whole
+party to fall: in a graveyard, **L** (BURY) asks *WHO IS TO BE BURIED (1-6)?* - only the dead
+can be - and, with a shovel and a free plot, they go into the ground with everything they carry,
+leave the party, and get a stone like anyone's (*THEY ARE LAID TO REST.*). No shovel: *YOU NEED
+A SHOVEL TO DIG A GRAVE.* No room: *THERE IS NO ROOM LEFT IN THE GRAVEYARD.* They can be dug up
+again later like any grave. A tavern won't keep a body: *THE DEAD CAN'T STAY HERE.*
 There are **20 plots**. A burial takes an empty plot first, then one that has been dug up, then
 the grave of someone buried for the 255th time (there's no body in it); when none is left the
 graveyard is full and the fallen aren't buried at all, and nothing is said.

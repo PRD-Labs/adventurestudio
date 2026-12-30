@@ -81,7 +81,14 @@ tavern: jsr scan
         cmp S_NPC
         bcs @draw
         sta tv_ch
-        ldx #0                  ; a free place in the tavern?
+        tax                     ; (the dead can't be left: they go to the graveyard)
+        jsr charstat
+        cmp #2
+        bcc @alv
+        jsr menumsgi
+        .word txt_tdead
+        jmp @draw
+@alv:   ldx #0                  ; a free place in the tavern?
 @f:     lda here,x
         beq @free
         inx

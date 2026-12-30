@@ -797,3 +797,5 @@ txt_pfull: .scr "THE PARTY IS FULL."
         .byte $ff
 txt_tfull: .scr "NO ROOM IN THE TAVERN."
         .byte $ff
+txt_tdead: .scr "THE DEAD CAN'T STAY HERE."
+        .byte $ff

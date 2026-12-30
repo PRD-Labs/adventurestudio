@@ -25,6 +25,8 @@ gv_n    = $b142                 ; grave number
 gv_pg   = $b143                 ; first grave on show
 gv_l    = $b144                 ; 10: the graves on show
 gv_k    = $b14e
+gv_lim  = $b14f                 ; bury up to (not including) this place
+gv_ok   = $b158                 ; 1: someone was buried
 C_GREY  = 12
 STONES  = PICBUF                ; 22 x 39 = 858: the words (file STONES, from the studio), in the
                                 ; picture buffer ($5000: only a picture's way in to the view window)
@@ -129,11 +131,15 @@ gadv:   jsr fixname
 bury:   lda #0
         sta S_FLAGS+30          ; (the NPCs are gone with them: their flags, 240-255)
         sta S_FLAGS+31
-        sta TVTYPE              ; (no transfer mark)
         sta gv_c
+        lda S_NPC
+        sta gv_lim
+bury2:  lda #0                  ; (gv_c .. gv_lim-1; gbury: one)
+        sta TVTYPE              ; (no transfer mark)
+        sta gv_ok
         jsr gload
 @c:     ldx gv_c
-        cpx S_NPC
+        cpx gv_lim
         bcc @one
         jsr gsave
         lda #2                  ; the saved games have something to check
@@ -196,7 +202,9 @@ bury:   lda #0
         bne @w
 @full:  inc gv_c                ; no room: they are not buried (and nothing said)
         jmp @c
-@here:  ldy #0                  ; the stone
+@here:  lda #1
+        sta gv_ok
+        ldy #0                  ; the stone
 @nm:    lda (p5),y
         sta (p3),y
         iny
@@ -288,7 +296,11 @@ graveyard:
         cmp #'X'
         bne @n
         jmp cleartext
-@n:     cmp #32
+@n:     cmp #'L'                ; L: lay one of the party's dead to rest
+        bne @n2
+        jsr gbury
+        jmp @draw
+@n2:    cmp #32
         beq @more
         sec
         sbc #'A'
@@ -508,6 +520,59 @@ stone:  jsr gptr
         ldx #>txt_empty
         jmp menumsg
 
+; ---- one of the party's dead laid to rest: a shovel, and room in the graveyard ----
+gbury:  lda TVTYPE              ; (the shovel's item number)
+        beq @nosh
+        jsr hasitem
+        bcs @sh
+@nosh:  lda #<txt_needsh
+        ldx #>txt_needsh
+        jmp menumsg
+@sh:    ldx S_NPC               ; anyone dead?
+@d:     dex
+        bmi @none
+        jsr charstat
+        cmp #2
+        bcc @d
+        lda #<txt_whob
+        ldx #>txt_whob
+        jsr tvask
+        sec
+        sbc #'1'
+        cmp S_NPC
+        bcs @r
+        tax
+        stx gv_c
+        jsr charstat
+        cmp #2
+        bcc @r                  ; (only the dead)
+        ldx gv_c
+        inx
+        stx gv_lim
+        lda TVTYPE
+        pha
+        jsr bury2
+        pla
+        sta TVTYPE
+        lda gv_ok
+        beq @full
+        ldx gv_lim              ; they leave the party, into the ground (gv_c went on past them)
+        dex
+        jsr partyrm
+        jsr allstats
+        jsr allloads
+        jsr gload
+        lda #<txt_rest
+        ldx #>txt_rest
+        jmp menumsg
+@full:  lda #<txt_gfull
+        ldx #>txt_gfull
+        jmp menumsg
+@none:  lda #<txt_nodead
+        ldx #>txt_nodead
+        jmp menumsg
+@r:     rts
+
 n_gidx: .text "GY"
         .byte 0
 n_grave:.text "G"
@@ -518,7 +583,7 @@ txt_gyard:  .scr "THE GRAVEYARD"
         .byte $ff
 txt_nograves: .scr "NO GRAVES YET."
         .byte $ff
-txt_gvkeys: .scr "A-J:READ A STONE SPACE:MORE X:EXIT"
+txt_gvkeys: .scr "A-J:READ SPACE:MORE L:BURY X:EXIT"
         .byte $ff
 txt_lies:   .scr "HERE LIES "
         .byte $ff
@@ -531,6 +596,16 @@ txt_stkeys: .scr "X:BACK"
 txt_digkeys:.scr "D:... X:BACK"
         .byte $ff
 txt_soft:   .scr "THE SOIL LOOKS SOFT."
+        .byte $ff
+txt_needsh: .scr "YOU NEED A SHOVEL TO DIG A GRAVE."
+        .byte $ff
+txt_whob:   .scr "WHO IS TO BE BURIED (1-6)?"
+        .byte $ff
+txt_rest:   .scr "THEY ARE LAID TO REST."
+        .byte $ff
+txt_gfull:  .scr "THERE IS NO ROOM LEFT IN THE GRAVEYARD."
+        .byte $ff
+txt_nodead: .scr "NOBODY NEEDS BURYING."
         .byte $ff
 txt_dug:    .scr "YOU DIG UP THE BODY. IT JOINS YOU."
         .byte $ff
