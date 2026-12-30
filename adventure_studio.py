@@ -582,6 +582,16 @@ class SettingsScreen(Screen):
         entry(r3b, self.v["splashs"], 3).pack(side="left", padx=(0, 10))
         label(r3b, "SHOWN WHILE THE GAME LOADS; A KEY SKIPS IT. DRAW YOUR OWN IN DRAW ART > SPLASH.",
               fg=GREY, font=FONT_S).pack(side="left")
+        # the game screen's colours: the frame and its lines; headings and the key lines
+        cl = d.get("colours", {}) or {}
+        r3c = tk.Frame(top, bg=BG)
+        r3c.pack(anchor="w", padx=6, pady=2)
+        for t, k in (("Frame colour", "frame"), ("Headings colour", "heading")):
+            self.v["col_" + k] = tk.StringVar(value=cl.get(k, "cyan"))
+            label(r3c, t, font=FONT_S).pack(side="left", padx=(0, 2))
+            combo(r3c, G.NAMES[1:8], self.v["col_" + k], 11).pack(side="left", padx=(0, 10))
+        label(r3c, "THE BORDER ROUND THE VIEW AND TEXT; NAME/AC/HP AND THE KEY LINES.  (THE SCREEN'S\n"
+              "MULTICOLOUR TEXT CAN ONLY BE IN THE FIRST 8 COLOURS.)", fg=GREY, font=FONT_S).pack(side="left")
         r4 = tk.Frame(top, bg=BG)
         r4.pack(anchor="w", padx=6, pady=4)
         tm = d.get("time", {})
@@ -779,6 +789,8 @@ class SettingsScreen(Screen):
         art = self.v["splash"].get()
         new["splash"] = {"art": "" if art == SPLASH_DEFAULT else art, "seconds": secs}
         new["combat"] = {"floor": self.v["cfloor"].get(), "obstacle": none(self.v["cobst"].get())}
+        new["colours"] = {k: (self.v["col_" + k].get() if self.v["col_" + k].get() in G.NAMES[1:8] else "cyan")
+                          for k in ("frame", "heading")}
         for k, v in new.items():
             if d.get(k) != v:
                 d[k] = v

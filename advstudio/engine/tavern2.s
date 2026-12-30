@@ -716,7 +716,7 @@ tv_menuline:
         sta p1
         stx p1+1
         jsr menuat
-        lda #C_CYAN
+        lda zhead
         sta tcol
         jmp puts
 

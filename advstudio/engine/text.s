@@ -239,7 +239,7 @@ FR_BL = 253
 FR_BR = 254
 
 drawframe:
-        lda #C_CYAN
+        lda zfram  
         sta tcol
         ; view box: columns 0-12, rows 0-12
         ldx #0

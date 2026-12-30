@@ -235,7 +235,7 @@ mg_menu:
         sta p1
         stx p1+1
         jsr menuat
-        lda #C_CYAN
+        lda zhead
         sta tcol
         jmp puts
 
@@ -291,7 +291,7 @@ mg_head:
         ldx #10
         jsr putn
         jsr putsp
-        lda #C_CYAN
+        lda zhead
         sta tcol
         lda mg_kind
         bpl @bk
@@ -595,7 +595,7 @@ cbpick:
         sta tcol
         lda mg_sp
         jsr spname
-        lda #C_CYAN
+        lda zhead
         sta tcol
         jsr putsi
         .word txt_cbkeys2

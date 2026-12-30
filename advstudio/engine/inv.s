@@ -105,7 +105,7 @@ viewmoney:
 viewkeys:
         jsr viewmoney
         jsr menuat
-        lda #C_CYAN
+        lda zhead
         sta tcol
         jsr putsi
         .word txt_vkeys
@@ -348,7 +348,7 @@ viewitems:
         cpx #PACKN
         bne @p
         jsr menuat
-        lda #C_CYAN
+        lda zhead
         sta tcol
         jsr putsi
         .word txt_ikeys

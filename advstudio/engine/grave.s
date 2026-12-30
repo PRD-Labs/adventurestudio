@@ -413,7 +413,7 @@ stone:  jsr gptr
         ldx #TXT_L                ; the words on the stone: ruder each time
         ldy #TXT_TOP+5
         jsr at
-        lda #C_CYAN
+        lda zhead
         sta tcol
         lda gv_n                ; graves 1-20 their own, 21-254 one more, 255 the last
         cmp #255

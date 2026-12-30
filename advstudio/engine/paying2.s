@@ -142,7 +142,7 @@ menuline:
         ldx #1
         ldy #MENUROW
         jsr at
-        lda #C_CYAN
+        lda zhead
         sta tcol
         jmp puts
 

@@ -20,6 +20,12 @@ start:
         sta VARS+256,x
         inx
         bne @z
+zf_imm = *+1
+        lda #C_CYAN             ; the adventure's colours (the studio sets these two numbers)
+        sta zfram
+zh_imm = *+1
+        lda #C_CYAN
+        sta zhead
         lda $ba                 ; the drive the game was loaded from
         bne @d
         lda #8
@@ -188,7 +194,7 @@ drawall:
 ; the menu line while exploring
 mainmenu:
         jsr menuat
-        lda #C_CYAN
+        lda zhead
         sta tcol
         jsr putsi
         .word txt_keys
@@ -196,7 +202,7 @@ mainmenu:
 
 ; ---- the party list (right of the view) -----------------------------------
 roster:
-        lda #C_CYAN
+        lda zhead
         sta tcol
         ldx #14
         ldy #1

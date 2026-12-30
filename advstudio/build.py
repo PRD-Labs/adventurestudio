@@ -251,6 +251,14 @@ class Builder:
         self.payovl2 = eng.pop("PAYOVL2")[2:]
         self.spcode = eng.pop("SPCODE", None)          # (goes into the spells file's header)
         self.files.update(eng)
+        # the adventure's colours: the frame and its lines, the headings and the key lines
+        cols = pr.doc.get("colours", {}) or {}
+        game = bytearray(self.files["GAME"])
+        for key, sym in (("frame", "zf_imm"), ("heading", "zh_imm")):
+            c = cols.get(key, "cyan")
+            c = G.NAMES.index(c) if c in G.NAMES[1:8] else 3      # (multicolour text: colours 1-7)
+            game[self.symbols[sym] - 0x0801 + 2] = c
+        self.files["GAME"] = bytes(game)
         fnt = pr.image("art/font.png").convert("RGB")
         try:
             mcf = G.font(pr.image("art/font_mc.png").convert("RGB"))

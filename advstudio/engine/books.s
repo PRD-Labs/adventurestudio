@@ -173,7 +173,7 @@ scribe:
         lda (p1),y
         sta mg_sp
         jsr menuat
-        lda #C_CYAN
+        lda zhead
         sta tcol
         jsr putsi
         .word txt_scribe

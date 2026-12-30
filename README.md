@@ -933,6 +933,14 @@ multicolour bitmap (pixels two wide; in every 8 x 8 cell black and three colours
 *Import PNG* turns any picture into one. The splash is two files, SPLASH and SPLASHB (10 KB), and
 works the same from disk, CMD HD, REU and EasyFlash.
 
+### The screen's colours
+
+*Adventure settings* also set two colours of the game screen: **Frame colour** - the border
+round the view and the lines that divide the screen - and **Headings colour** - NAME / AC / HP
+over the party, and the key lines at the bottom (WASD:MOVE ...). Both are cyan to start with;
+either can be white, red, cyan, purple, green, blue or yellow (the screen's text is multicolour,
+which only the first eight colours can be). The place name and the highlighted keys stay yellow.
+
 ### EasyFlash cartridge
 
 *Compile EasyFlash cartridge* writes **NAME.crt**: the same game in the cartridge's 1 MB of

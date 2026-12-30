@@ -765,7 +765,7 @@ cb_screen:
         ldx t3
         inx
         bne @d
-@r:     lda #C_CYAN
+@r:     lda zhead
         sta tcol
         ldx #27
         ldy #0
@@ -1155,7 +1155,7 @@ pc_turn:
         .word txt_yourturn
         jsr mb_say
 @keys:  jsr menuat
-        lda #C_CYAN
+        lda zhead
         sta tcol
         jsr putsi
         .word txt_cbkeys
