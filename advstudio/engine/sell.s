@@ -3,9 +3,11 @@
 ;  op: n, then n x (item, price in pence) - what the shop buys.  The screen lists what the
 ;  party carries of those (up to 8), lettered, at the shop's price; a letter sells it (the
 ;  till pays, as trade sell), X or RETURN goes back to the shop.
-;  op: 0, buy %, sell % - the pawnbroker: buys anything from the packs at buy % of its worth,
-;  and sells what is on his shelf (16 places, in item 0's record: saved with the items, so
-;  each saved game keeps its own shelf) at sell %.  A full shelf passes its oldest thing on.
+;  op: 0, which, buy %, sell % - pawnbroker 0-5: buys anything from the packs at buy % of its
+;  worth, and sells what is on his shelf (16 places) at sell %.  A full shelf passes its
+;  oldest thing on.  The shelves (6 x 16) are the file PW+the adventure's id on the drive (the
+;  studio's PAWNS until the first sale), loaded and written back round each visit; a saved
+;  game keeps its own copy (part P), put back when it is loaded - nothing is sold twice.
 ; ============================================================================
 se_n    = $b160                 ; how many on the list
 se_it   = $b161                 ; 8 items
@@ -16,9 +18,11 @@ se_sl   = $b17a                 ; 8: where each is on the shelf
 pw_b    = $b182                 ; the pawnbroker: buys at this %,
 pw_s    = $b183                 ;   sells at this %
 pw_m    = $b184                 ;   0 his shelf, 1 the party's packs
-pw_pg   = $b185                 ;   the shelf's page (0, 8)
-SHELF   = ITEMTAB               ; item 0's record: 16 items (and 8 spare)
-SHELFN  = 16
+pw_pg   = $b185                 ;   his shelf's page: 16 x which + 0 or 8
+pw_k    = $b186                 ;   16 x which
+PWBUF   = $b190                 ; the shelves: 6 x 16 (to $b1ef)
+PWEND   = PWBUF+96
+SHELF   = PWBUF
 
 sellmode:
         jsr fetch               ; the shop's list: what the party has of it
@@ -183,12 +187,19 @@ selist: ldx #0
 
 ; ---- the pawnbroker ----
 pawn:   jsr fetch
+        asl a
+        asl a
+        asl a
+        asl a
+        sta pw_k
+        sta pw_pg
+        jsr fetch
         sta pw_b
         jsr fetch
         sta pw_s
         lda #0
         sta pw_m
-        sta pw_pg
+        jsr pwload
 @top:   lda #0
         sta se_n
         lda pw_m
@@ -253,7 +264,7 @@ pawn:   jsr fetch
         jmp @top
 @tosell:inc pw_m
         jmp @top
-@r:     rts
+@r:     jmp pwsave              ; (his shelf as it is now, back to the drive)
 @packs: ldy #0                  ; what the party carries (each kind once), at his price
 @p:     tya
         lsr a
@@ -300,19 +311,25 @@ pawn:   jsr fetch
         jsr sellone
         bcs @t
         ldx se_k                ; onto his shelf: the first free place, or the oldest goes
+        lda pw_k
+        clc
+        adc #16
+        sta t3
         lda se_it,x
-        ldy #0
+        ldy pw_k
 @f:     ldx SHELF,y
         beq @put
         iny
-        cpy #SHELFN
+        cpy t3
         bcc @f
         pha
-        ldy #0
+        ldy pw_k
 @mv:    lda SHELF+1,y
         sta SHELF,y
         iny
-        cpy #SHELFN-1
+        tya
+        and #15
+        cmp #15
         bcc @mv
         pla
 @put:   sta SHELF,y
@@ -371,9 +388,33 @@ worth:  sta t3
         tax
         rts
 
+; the shelves: the drive's (or the studio's, before the first sale) -> PWBUF; and back
+pwload: jsr pwname
+        jsr ldat
+        .word PWBUF
+        bcc pwr
+pwdef:  jsr ldfix
+        .word n_pawns, PWBUF
+pwr:    rts
+pwsave: jsr pwname
+        jsr setp1i
+        .word PWBUF
+        ldx #<PWEND
+        ldy #>PWEND
+        jmp savefile
+pwname: lda #<n_pw
+        ldx #>n_pw
+        jsr gadv
+        sty fnlen
+        rts
+n_pw:   .text "PW"
+        .byte 0
+n_pawns:.text "PAWNS"
+        .byte 0
+
 txt_slh:  .scr "WE BUY:"
         .byte $ff
-txt_slm:  .scr "LETTER:SELL IT  X:DONE"
+txt_slm:  .scr "A-H:SELL X:DONE"
         .byte $ff
 txt_slno: .scr "YOU HAVE NOTHING I BUY."
         .byte $ff
@@ -383,9 +424,9 @@ txt_pws:  .scr "FOR SALE:"
         .byte $ff
 txt_pwb:  .scr "I'LL GIVE YOU:"
         .byte $ff
-txt_pwm:  .scr "LETTER:BUY S:SELL SPACE:MORE X:DONE"
+txt_pwm:  .scr "A-H:BUY S:SELL SPACE:MORE X:DONE"
         .byte $ff
-txt_pwm2: .scr "LETTER:SELL B:BUY X:DONE"
+txt_pwm2: .scr "A-H:SELL B:BUY X:DONE"
         .byte $ff
 txt_pwrm: .scr "NOBODY HAS ROOM TO CARRY IT."
         .byte $ff

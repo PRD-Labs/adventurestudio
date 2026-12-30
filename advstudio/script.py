@@ -55,9 +55,10 @@ Statements
     basket buy                          pay for everything in the basket at once (results as
                                         trade buy); the basket is emptied either way
     basket empty                        put it all back
-    pawnbroker 40 120                   the pawnbroker's screens: he buys anything the party
-                                        carries at 40% of its worth and sells his shelf at 120%
-                                        (the shelf is saved with the game; set up in Shops)
+    pawnbroker 1 40 120                 pawnbroker 1's screens (1-6, in Shops' order): he buys
+                                        anything the party carries at 40% of its worth and sells
+                                        his own shelf at 120% (the shelves are kept on the drive
+                                        and in each saved game; set up in Shops)
     sell list ITEM = 7s 6d; ITEM = 1s   (shops) the party sells: a screen of what they carry of
                                         these, lettered, at these prices; a letter sells one
                                         (the till pays, as trade sell), X goes back
@@ -626,11 +627,13 @@ class Compiler:
                     raise ScriptError(n, "prices go up to £273 1s 3d")
                 self.code.append(self.look("item", m.group(1), n))
                 self.emit16(pence)
-        elif kw == "pawnbroker":                      # pawnbroker BUY% SELL%: his screens (sell.s)
-            m = re.match(r"(\d+)%?\s+(\d+)%?$", r)
-            if not m or not (1 <= int(m.group(1)) <= 255 and 1 <= int(m.group(2)) <= 255):
-                raise ScriptError(n, "write: pawnbroker 40 120  (pays 40% of a thing's worth, sells at 120%)")
-            self.code += bytes([OP["sellmode"], 0, int(m.group(1)), int(m.group(2))])
+        elif kw == "pawnbroker":                      # pawnbroker N BUY% SELL%: his screens (sell.s)
+            m = re.match(r"(\d+)\s+(\d+)%?\s+(\d+)%?$", r)
+            if not m or not (1 <= int(m.group(1)) <= 6 and 1 <= int(m.group(2)) <= 255
+                             and 1 <= int(m.group(3)) <= 255):
+                raise ScriptError(n, "write: pawnbroker 1 40 120  (pawnbroker 1-6: pays 40% of a thing's "
+                                     "worth, sells at 120%)")
+            self.code += bytes([OP["sellmode"], 0, int(m.group(1)) - 1, int(m.group(2)), int(m.group(3))])
         elif kw == "basket":                          # (shops) several things bought at once
             m = re.match(r"add\s+(.+?)\s+for\s+(.+)$", r, re.I)
             if m:

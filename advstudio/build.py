@@ -128,7 +128,9 @@ class Names:
         from .shops import shop_script, value_of
         for i, sh in enumerate(self.pr.doc.get("shops", [])[:15]):
             if sh["name"].strip().lower() == name.strip().lower():
-                return shop_script(sh, {it["name"].lower(): it for it in self.pr.items}, i)
+                pawns = [s for s in self.pr.doc.get("shops", [])[:15] if s.get("kind") == "pawnbroker"]
+                return shop_script(sh, {it["name"].lower(): it for it in self.pr.items}, i,
+                                   pawns.index(sh) + 1 if sh in pawns else 1)
         raise KeyError(name)
 
     def flag(self, name):
@@ -466,18 +468,22 @@ class Builder:
             self.monster_record(m)
 
     def build_items(self):
-        out = bytearray(24)                      # item 0 = nothing; its record: the pawnbroker's shelf
+        out = bytearray(24)                      # item 0 = nothing
+        # the pawnbrokers' shelves as the adventure starts (file PAWNS: 6 x 16 items; the game
+        # keeps the shelves as they are now in PW+id on the drive, and a copy in each saved game)
         names = [x["name"].lower() for x in self.pr.items[:63]]
         pawns = [s for s in self.pr.doc.get("shops", []) if s.get("kind") == "pawnbroker"]
-        if len(pawns) > 1:
-            self.problem("shops", "%d pawnbrokers: an adventure has one (they would share a shelf)" % len(pawns))
-        if pawns:
-            shelf = [w.get("item", "").lower() for w in pawns[0].get("items", [])]
+        if len(pawns) > 6:
+            self.problem("shops", "%d pawnbrokers: an adventure has 6 at most" % len(pawns))
+        pw = bytearray(96)
+        for k, s in enumerate(pawns[:6]):
+            shelf = [w.get("item", "").lower() for w in s.get("items", [])]
             if len(shelf) > 16:
-                self.problem("shop %s" % pawns[0]["name"], "his shelf holds 16 things: %d to start with" % len(shelf))
-            for k, nm in enumerate(shelf[:16]):
+                self.problem("shop %s" % s["name"], "his shelf holds 16 things: %d to start with" % len(shelf))
+            for j, nm in enumerate(shelf[:16]):
                 if nm in names:
-                    out[k] = names.index(nm) + 1
+                    pw[16 * k + j] = names.index(nm) + 1
+        self.files["PAWNS"] = prg(0xB190, bytes(pw))
         for it in self.pr.items[:63]:
             r = bytearray(24)
             r[0:12] = screen_codes(it["name"].ljust(12)[:12])

@@ -205,11 +205,14 @@ shop with one line:
 the party carries, at *Pays (% of price)* of its worth, and sells what he has bought at
 *Pawnbroker sells at* % of its worth, from a shelf of 16 places ("FOR SALE": a letter buys one,
 SPACE the shelf's other half, S his offer for what's in the packs, X leaves). *What it sells* is
-his shelf when the adventure starts. When the shelf is full the oldest thing on it goes. The
-shelf is saved with every saved game - load a game and his shelf is as it was then - so nothing
-can be sold, reloaded and sold again. His till, notes and *Dishonest %* work as any shop's: a
-shady pawnbroker pays in forged notes now and then. One pawnbroker an adventure (the script line
-is `pawnbroker 40 120`).
+his shelf when the adventure starts. When the shelf is full the oldest thing on it goes. An
+adventure can have **up to 6 pawnbrokers, each with his own shelf**: the game keeps the shelves
+in a file of their own on the save drive (PW + the adventure's id, written back after each visit;
+a new game starts from the studio's shelves), and every saved game keeps its own copy of it
+(SAVE1P / SAVE2P) - load a game and the shelves are as they were then, so nothing can be sold,
+reloaded and sold again. His till, notes and *Dishonest %* work as any shop's: a shady
+pawnbroker pays in forged notes now and then. (The script line is `pawnbroker 1 40 120`:
+pawnbroker 1 of the adventure's, in Shops' order.)
 
 In the game the wares are listed in the text window, numbered, a page at a time: the number keys
 put a ware in the **basket** (up to 8 things, as long as the party has room to carry them), M

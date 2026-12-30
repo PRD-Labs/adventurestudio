@@ -2787,7 +2787,8 @@ class ShopScreen(RecordScreen):
             "THE TILL: THE SHOP GIVES CHANGE AND PAYS FOR WHAT IT BUYS ONLY FROM ITS CASH.\n"
             "A PAWNBROKER BUYS ANYTHING THE PARTY CARRIES (PAYS % OF ITS WORTH) AND SELLS WHAT HE HAS BOUGHT\n"
             "(AT 'SELLS AT' % OF ITS WORTH) FROM A SHELF OF 16 - 'WHAT IT SELLS' IS HIS SHELF AT THE START.\n"
-            "THE SHELF IS SAVED WITH EACH SAVED GAME, SO NOTHING CAN BE SOLD TWICE.  ONE PAWNBROKER AN ADVENTURE.\n"
+            "UP TO 6 PAWNBROKERS, EACH WITH HIS OWN SHELF: KEPT ON THE SAVE DRIVE AND IN EVERY SAVED GAME,\n"
+            "SO LOADING A GAME PUTS THE SHELVES BACK AS THEY WERE - NOTHING CAN BE SOLD TWICE.\n"
             "WHAT IT TAKES GOES IN THE TILL; AS THE PARTY WALKS, THE TILL SLOWLY FILLS BACK UP TO\n"
             "THE CASH BELOW.  AT MOST 16 SHOPS.\n"
             "CASH IN THE TILL: POUNDS ALONE (£2) ARE SPLIT THE USUAL WAY - HALF IN SOVEREIGNS, MOST OF THE REST IN\n"
@@ -2970,7 +2971,10 @@ class ShopScreen(RecordScreen):
         self.commit()
         from advstudio.shops import shop_script
         try:
-            text = shop_script(self.records()[self.cur], {it["name"].lower(): it for it in self.pr.items})
+            rec = self.records()[self.cur]
+            pawns = [s for s in self.records() if s.get("kind") == "pawnbroker"]
+            text = shop_script(rec, {it["name"].lower(): it for it in self.pr.items}, self.cur,
+                               pawns.index(rec) + 1 if rec in pawns else 1)
         except KeyError as ex:
             self.app.say(str(ex.args[0]), RED)
             return

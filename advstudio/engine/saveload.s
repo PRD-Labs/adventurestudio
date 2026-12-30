@@ -46,7 +46,8 @@ ovsave: lda #1
         sta ovres
         jsr slotask
         bcs @r
-        ldx #4
+        jsr pwload              ; (the pawnbrokers' shelves: part P)
+        ldx #6
 @f:     stx sg_i
         jsr slname              ; (fixname uses p1: first)
         ldx sg_i
@@ -80,7 +81,7 @@ ovload: lda #1
         sta ovres
         jsr slotask
         bcs @r
-        ldx #4
+        ldx #6
 @f:     stx sg_i
         jsr slname
         ldx sg_i
@@ -92,11 +93,16 @@ ovload: lda #1
         tax
         pla
         jsr loadfile
-        bcs @err                ; (every file of the saved game must be there)
-        ldx sg_i
+        bcc @nx
+        ldx sg_i                ; (every file of the saved game must be there - but the
+        cpx #6                  ; shelves: the studio's then)
+        bne @err
+        jsr pwdef
+@nx:    ldx sg_i
         dex
         dex
         bpl @f
+        jsr pwsave              ; (the saved game's shelves are the shelves now)
         lda #0
         sta ovres
         jmp purge
@@ -278,9 +284,9 @@ xinparty:
 @no:    clc
         rts
 
-sg_tab: .word STATE, ITEMTAB, SPHEAD
-sg_end: .word STATE+STATESZ, ITEMTAB+64*24, SPHEAD+$4f0
-sg_suf: .byte 0, 0, $49, 0, $53, 0
+sg_tab: .word STATE, ITEMTAB, SPHEAD, PWBUF
+sg_end: .word STATE+STATESZ, ITEMTAB+64*24, SPHEAD+$4f0, PWEND
+sg_suf: .byte 0, 0, $49, 0, $53, 0, $50, 0
 n_dirty:.text "DIRTY"
         .byte 0
 n_tvstart: .text "TAVSTART"
@@ -337,7 +343,9 @@ ovtitle:
         lda ovres
         bne ovtitle
         rts
-ovnew:  ldx #5                  ; the party: new characters (2 random bytes each,
+ovnew:  jsr pwdef                ; a new game: the pawnbrokers' shelves as the studio made them
+        jsr pwsave
+ovnew2: ldx #5                  ; the party: new characters (2 random bytes each,
 @u:     jsr rnd                 ; and the time it took to press a key)
         eor $dc04
         sta S_UIDLO,x
@@ -380,7 +388,7 @@ ovcont: lda #0
         jsr clsayi
         .word txt_another
         jsr pause
-        jmp ovnew
+        jmp ovnew2              ; (the shelves stay as they are: the world goes on)
 
 ; A = 0: the world's parts of STATE to the same places in XBUF; 1: back again
 cmove:  sta tv_t

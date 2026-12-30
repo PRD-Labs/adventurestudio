@@ -55,7 +55,7 @@ def _pages(rows, room):
     return [rows[i:i + room] for i in range(0, len(rows), room)] or [[]]
 
 
-def shop_script(shop, items, number=0):
+def shop_script(shop, items, number=0, pawn=1):
     """The event script of a shop (shop number `number`: its till).  items: {name (lower case): item}."""
     wares = []
     for w in shop.get("items", []):
@@ -75,7 +75,7 @@ def shop_script(shop, items, number=0):
         emit("pause")
     if shop.get("kind") == "pawnbroker":              # (his shelf, from the studio, is item 0's record)
         emit("till %d" % number)
-        emit("pawnbroker %d %d" % (max(1, pct), max(1, min(255, int(shop.get("markup", 100) or 100)))))
+        emit("pawnbroker %d %d %d" % (pawn, max(1, pct), max(1, min(255, int(shop.get("markup", 100) or 100)))))
         emit("clear")
         if shop.get("farewell"):
             emit('say "%s"' % _q(shop["farewell"]))
