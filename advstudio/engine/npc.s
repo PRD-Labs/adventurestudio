@@ -79,30 +79,15 @@ npcop:  ldx TVNAME
         jsr ldfix
         .word n_wages, XBUF
         bcs @gone
-        lda tv_k                ; x 6
-        asl a
-        sta tv_n
-        asl a
-        adc tv_n
-        tay
-        ldx #0
-        lda #0
-        sta tv_n
-@cp:    lda XBUF+32,y
-        sta mP,x
-        ora tv_n
-        sta tv_n
-        iny
-        inx
-        cpx #6
-        bne @cp
-        lda tv_n
+        lda tv_k
+        sta tv_j
+        lda #32                 ; (WAGES+32: on leaving)
+        jsr npcamt
         beq @gone
         lda #<txt_paysus
         ldy #>txt_paysus
         jsr wsay
-        jsr give_coins
-        jsr showgold
+        jsr npcgive
         jsr pause
 @gone:  ldx tv_i
         jsr partyrm
@@ -151,7 +136,25 @@ payk:   lda tv_k
         bmi @all
         cmp tv_k
         bne @l
-@all:   asl a
+@all:   ldy tv_j                ; an employer (WAGES+128 bit 1): they pay the party
+        lda XBUF+128,y
+        and #2
+        beq @hl
+        ldx tv_i
+        jsr charstat
+        cmp #2
+        bcs @l                  ; (the dead pay nobody)
+        lda #160                ; (WAGES+160: their pay day)
+        jsr npcamt
+        beq @l
+        lda #<txt_paysw
+        ldy #>txt_paysw
+        jsr wsay
+        jsr npcgive
+        jsr pause
+        jmp @l
+@hl:    lda tv_j
+        asl a
         tay
         lda XBUF,y
         sta mr
@@ -232,6 +235,80 @@ payk:   lda tv_k
 @paid:  jsr showgold
         jmp @l
 @r:     jmp cleartext
+; NPC tv_j's coins from WAGES+A (6 bytes each: pounds, shillings, pence) -> mP mS mD; Z set: none
+npcamt: sta tv_n+1
+        lda tv_j                ; x 6
+        asl a
+        sta tv_n
+        asl a
+        adc tv_n
+        adc tv_n+1
+        tay
+        ldx #0
+        stx tv_n
+@cp:    lda XBUF,y
+        sta mP,x
+        ora tv_n
+        sta tv_n
+        iny
+        inx
+        cpx #6
+        bne @cp
+        lda tv_n
+        rts
+; NPC tv_j pays the party mP mS mD.  Their honesty (WAGES+144, %, for an employer or a plain NPC;
+; a hireling pays honestly): each pound fails it, and goes as a forged £1 note instead of a sovereign
+npcgive:ldy tv_j
+        lda XBUF+128,y
+        and #2
+        bne @hon                ; (an employer: their honesty)
+        tya
+        asl a
+        tay
+        lda XBUF,y              ; (wages: a hireling - honest; none: a plain NPC - their honesty)
+        ora XBUF+1,y
+        bne @hst
+@hon:   ldy tv_j
+        lda XBUF+144,y
+        .byte $2c
+@hst:   lda #100
+        sta tv_ptr
+        lda #0
+        sta tv_ptr+1            ; forged notes to give
+        lda mP+1                ; (a pound a roll, up to 255 of them)
+        beq @lo
+        lda #255
+        bne @st
+@lo:    lda mP
+@st:    sta tv_t
+        beq @give
+@c:     lda #100
+        jsr rnd_n
+        cmp tv_ptr
+        bcc @ok
+        lda mP                  ; a forged note for this pound
+        bne @dl
+        dec mP+1
+@dl:    dec mP
+        inc tv_ptr+1
+        beq @full
+@ok:    dec tv_t                ; (tv_t: the pounds still to look at)
+        bne @c
+@give:  jsr give_coins
+        lda tv_ptr+1
+        beq @sg
+        jsr best_carrier
+        jsr pursey
+        lda S_NOTES+2,y         ; (forged £1, not known)
+        clc
+        adc tv_ptr+1
+        bcc @n
+        lda #255
+@n:     sta S_NOTES+2,y
+@sg:    jmp showgold
+@full:  dec tv_ptr+1
+        jmp @give
+
 ; NPC tv_j's pay days owed -> A (Z set: none); owdset: A -> theirs (X kept)
 owd:   lda tv_j
         lsr a
@@ -301,6 +378,8 @@ txt_wants: .scr " WANTS THE WAGES."
 txt_wowed: .scr " WANTS THE WAGES, AND THE WAGES OWED."
         .byte $ff
 txt_quits: .scr " LEAVES THE PARTY, UNPAID."
+        .byte $ff
+txt_paysw: .scr " PAYS THE PARTY'S WAGES."
         .byte $ff
 txt_paysus: .scr " PAYS THE PARTY AND LEAVES."
         .byte $ff

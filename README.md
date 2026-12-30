@@ -410,6 +410,14 @@ IT IS REFUSED.*, the party learns it is false, and its name suffers a level - an
 passes, and the hireling goes off none the wiser. A sharp-eyed scout at 100, a dim brute at 10.
 (The fee to hire is counted as carefully as a bank does.)
 
+**Employers: the party for hire.** The third kind, an **employer**, turns it round: they join
+(`join npc Mercer`) and pay **the party** - *Employer: pays the party each pay day* - on the same
+pay day: MERCER PAYS THE PARTY'S WAGES. A bodyguard job, an escort, a caravan to guard. For an
+employer (and a plain NPC) the eye for forged notes becomes their **honesty %**: each pound they
+pay that fails it comes as a forged £1 note the party doesn't know is false - and that holds for
+their payment on leaving too. An honest merchant at 100; a shady one at 60 pays in good coin and
+false paper, and the party only finds out at the bank. (A dead employer pays nobody.)
+
 **Wages while dead.** A dead hireling isn't asked on pay day. What happens to those wages is up to
 each hireling (*Wages while dead* on the NPCs screen): **no** - they aren't paid while dead;
 **yes - owed** - they were hired to travel with the party, alive or not, so each pay day they

@@ -286,13 +286,15 @@ class Builder:
         # hirelings' pay day: every so many days (the counter days); none -> the step's call is a BIT
         npcs = pr.doc.get("npcs", [])[:16]
         wdays = max(0, min(254, int(pr.doc.get("wage_days", 7) or 0)))
-        paid = [c for c in npcs if c.get("kind") == "hireling" and int(c.get("wage_d", 0) or 0)]
+        paid = [c for c in npcs if (c.get("kind") == "hireling" and int(c.get("wage_d", 0) or 0))
+                or (c.get("kind") == "employer" and int(c.get("pay_d", 0) or 0))]
         if not (paid and wdays):
             game[self.symbols["pchk_at"] - 0x0801 + 2] = 0x2C
         g7 = bytearray(self.files["GAME7"])
         g7[self.symbols["pd_imm"] - 0xCB00 + 2] = max(1, wdays)
         self.files["GAME7"] = bytes(g7)
-        w = bytearray(32 + 96 + 16 + 16)     # wages (pence), pay on leaving (coins), paid while dead, eye (%)
+        w = bytearray(256)                   # wages (pence), pay on leaving (coins), flags (1 paid while dead,
+                                             # 2 an employer), eye or honesty (%), an employer's pay (coins)
         for k, c in enumerate(npcs):
             if c.get("kind") == "hireling":
                 v = min(65535, int(c.get("wage_d", 0) or 0))
@@ -300,7 +302,11 @@ class Builder:
             for j, n in enumerate(M.coins(int(c.get("leave_d", 0) or 0))):
                 n = min(65535, n)
                 w[32 + 6 * k + 2 * j], w[33 + 6 * k + 2 * j] = n & 0xFF, n >> 8
-            w[128 + k] = 1 if c.get("paid_dead") else 0
+            w[128 + k] = (1 if c.get("paid_dead") else 0) | (2 if c.get("kind") == "employer" else 0)
+            if c.get("kind") == "employer":
+                for j, n in enumerate(M.coins(int(c.get("pay_d", 0) or 0))):
+                    n = min(65535, n)
+                    w[160 + 6 * k + 2 * j], w[161 + 6 * k + 2 * j] = n & 0xFF, n >> 8
             w[144 + k] = max(0, min(100, int(c.get("spot", 100) if c.get("spot", 100) != "" else 100)))
         self.files["WAGES"] = prg(0xA000, bytes(w))
         self.files["GAME"] = bytes(game)

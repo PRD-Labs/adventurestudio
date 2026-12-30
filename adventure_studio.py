@@ -2466,7 +2466,7 @@ class NpcScreen(Screen):
     title = "NPCs and hirelings"
     NUMS = ("level", "hp", "str", "dex", "con", "int", "cha", "move", "spot")
     MONEYS = (("money_d", "Money they carry (£ s d)"), ("fee_d", "Fee to hire (£ s d)"), ("wage_d", "Wages (£ s d)"),
-              ("leave_d", "Pays the party on leaving, alive"))
+              ("leave_d", "Pays the party on leaving, alive"), ("pay_d", "Employer: pays the party each pay day"))
 
     def __init__(self, parent, app):
         super().__init__(parent, app)
@@ -2481,16 +2481,17 @@ class NpcScreen(Screen):
         r.pack()
         button(r, "New NPC", lambda: self.new("npc")).pack(side="left", padx=2)
         button(r, "New hireling", lambda: self.new("hireling")).pack(side="left", padx=2)
+        button(left, "New employer", lambda: self.new("employer")).pack(pady=2)
         button(left, "Delete", self.delete).pack(pady=4)
         cb = boxed(body, "Character")
         cb.pack(side="left", fill="both", padx=6, pady=4)
         items = [""] + [it["name"] for it in self.pr.items]
         choices = {"class": P.CLASSES, "weapon": items, "armour": items, "shield": items,
-                   "icon": self.pr.list_art("icons"), "kind": ["npc", "hireling"],
+                   "icon": self.pr.list_art("icons"), "kind": ["npc", "hireling", "employer"],
                    "spellbook": [""] + [it["name"] for it in self.pr.items if it.get("type") == "book"]}
         self.cv = {}
         fields = ([("kind", "Kind", None)] + SettingsScreen.PCF + [(k, t, 10) for k, t in self.MONEYS]
-                  + [("paid_dead", "Wages while dead", None), ("spot", "Spots forged notes %", 4)])
+                  + [("paid_dead", "Wages while dead", None), ("spot", "Spots forged % / honesty %", 4)])
         choices["paid_dead"] = ["no", "yes - owed"]
         for i, (k, t, w) in enumerate(fields):
             label(cb, t, font=FONT_S).grid(row=i, column=0, sticky="w", padx=6)
@@ -2528,8 +2529,9 @@ class NpcScreen(Screen):
                     "BRINGING THEM HOME (NOT\nWHEN THEY QUIT UNPAID, ARE LEFT IN A TAVERN, OR ARE DEAD).  "
                     "WAGES WHILE DEAD: NO - A DEAD HIRELING ISN'T PAID; YES - THE WAGES ARE OWED, AND ASKED\nFOR ALL AT "
                     "ONCE AT THE FIRST PAY DAY AFTER THEY ARE RAISED (THEY WERE HIRED TO TRAVEL WITH YOU, ALIVE OR NOT).\n"
-                    "SPOTS FORGED NOTES %: HOW LIKELY THEY ARE TO CATCH A FALSE NOTE IN THEIR WAGES (100: ALWAYS - REFUSED, "
-                    "AND THE PARTY'S NAME SUFFERS).",
+                    "SPOTS FORGED % / HONESTY %: A HIRELING - HOW LIKELY THEY ARE TO CATCH A FALSE NOTE IN THEIR WAGES. "
+                    "AN EMPLOYER OR A PLAIN NPC - HOW HONESTLY THEY\nPAY THE PARTY: EACH POUND THAT FAILS IT COMES AS A FORGED "
+                    "\u00a31 NOTE.  EMPLOYER: THE PARTY IS HIRED (A BODYGUARD, AN ESCORT) - THEY PAY IT EACH PAY DAY.",
               fg=GREY, font=FONT_S, justify="left").pack(anchor="w", padx=8, pady=4)
         self.cur = None
         self.show()
@@ -2620,14 +2622,15 @@ class NpcScreen(Screen):
             self.app.say("16 NPCs and hirelings at most", RED)
             return
         names = {c.get("name", "") for c in self.recs()}
-        base = "GUIDE" if kind == "npc" else "SELLSWORD"
+        base = {"npc": "GUIDE", "hireling": "SELLSWORD", "employer": "MERCHANT"}[kind]
         n, i = base, 1
         while n in names:
             i += 1
             n = (base[:9 - len(str(i))] + str(i))[:10]
         c = {"name": n, "kind": kind, "class": "fighter" if kind == "hireling" else "thief", "level": 1,
              "hp": 8, "str": 12, "dex": 12, "con": 12, "int": 10, "cha": 10, "move": 3, "items": [],
-             "money_d": 0, "fee_d": 24 if kind == "hireling" else 0, "wage_d": 12 if kind == "hireling" else 0}
+             "money_d": 0, "fee_d": 24 if kind == "hireling" else 0, "wage_d": 12 if kind == "hireling" else 0,
+             "pay_d": 240 if kind == "employer" else 0, "spot": 100}
         self.recs().append(c)
         self.app.changed()
         self.show(len(self.recs()) - 1)
