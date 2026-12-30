@@ -435,7 +435,9 @@ spell in turn, cheapest first, while it fits) and ready. At most 40 spells in an
 and the sample - the Old Dragon in Elmshire - do; leave it empty to go straight to the map).
 The ready-made party stands beside it: keep them (X), roll up your own (R), and leave any of
 the ready-made ones there (L) - they wait in the tavern, with their things, and can be taken on
-again later. X goes out into the adventure.
+again later. X goes out into the adventure. The *picture* box beside the start tavern puts one
+of the adventure's pictures in the view while the party is there (the sample's: the innkeeper).
+In a tavern opened by an event, a `picture` line before `tavern` does the same.
 
 A script line `tavern The Green Dragon` (*Insert -> Tavern*) opens a tavern:
 

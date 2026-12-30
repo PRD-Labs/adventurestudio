@@ -372,7 +372,11 @@ ovnew2: ldx #5                  ; the party: new characters (2 random bytes each
         jsr drawframe
         jsr allstats
         jsr roster              ; (the party so far, beside the tavern)
-        jsr tavern
+        lda S_SPIC              ; (its picture in the view)
+        cmp #255
+        beq @tv
+        jsr showpic
+@tv:    jsr tavern
 @go:    lda #0
         sta ovres
         rts

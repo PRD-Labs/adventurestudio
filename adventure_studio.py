@@ -559,6 +559,9 @@ class SettingsScreen(Screen):
         r2b.pack(anchor="w", padx=6, pady=2)
         label(r2b, "A new game starts in the tavern", font=FONT_S).pack(side="left")
         entry(r2b, self.v["stav"], 18).pack(side="left", padx=4)
+        self.v["stpic"] = tk.StringVar(value=d["start"].get("tavern_picture") or "(none)")
+        label(r2b, "picture", font=FONT_S).pack(side="left")
+        combo(r2b, ["(none)"] + self.pr.list_art("pictures"), self.v["stpic"], 12).pack(side="left", padx=2)
         label(r2b, "(ROLL UP CHARACTERS, OR KEEP THE PARTY BELOW; EMPTY: STRAIGHT TO THE MAP)",
               fg=GREY, font=FONT_S).pack(side="left")
         r2c = tk.Frame(top, bg=BG)
@@ -754,6 +757,8 @@ class SettingsScreen(Screen):
                      "facing": self.v["sface"].get() or "N"}
             if self.v["stav"].get().strip():
                 start["tavern"] = self.v["stav"].get().strip()
+                if self.v["stpic"].get() not in ("", "(none)"):
+                    start["tavern_picture"] = self.v["stpic"].get()
         except ValueError:
             self.app.say("numbers only in X / Y", RED)
             return

@@ -75,6 +75,10 @@ class Names:
         tp = (pr.doc.get("title_picture", "title") or "").lower()
         if tp in have:
             used.append(tp)
+        st = pr.doc.get("start", {}) or {}
+        sp = (st.get("tavern_picture") or "").lower()                # the start tavern's
+        if st.get("tavern") and sp in have and sp not in used:
+            used.append(sp)
         for m in pr.maps.values():
             for e in m.get("events", []):
                 for mm in re.finditer(r"(?im)^\s*picture\s+(.+?)\s*$", e.get("script", "")):
@@ -807,6 +811,13 @@ class Builder:
         st[448:488] = t
         tp = pr.doc.get("title_picture", "title")
         st[488] = self.names.pics.get(tp.lower(), 255) if tp else 255
+        sp = (pr.doc.get("start", {}) or {}).get("tavern_picture")      # the start tavern's picture
+        st[495] = 255
+        if sp and (pr.doc.get("start", {}) or {}).get("tavern"):
+            if sp.lower() in self.names.pics:
+                st[495] = self.names.pics[sp.lower()]
+            else:
+                self.problem("start", "the start tavern's picture %r isn't one of the pictures" % sp)
         self.files["START"] = prg(0x6000, st)
         # a new game can start in a tavern (TAVSTART: its name as TVNAME holds it, and its kind)
         stv = (pr.doc.get("start", {}).get("tavern") or "").strip()

@@ -437,7 +437,8 @@ if won
 end
 ''')
     pr.maps["Goblin Cave"] = c
-    pr.doc["start"] = {"map": "Elmshire", "x": 7, "y": 7, "facing": "N", "tavern": "The Old Dragon"}
+    pr.doc["start"] = {"map": "Elmshire", "x": 7, "y": 7, "facing": "N", "tavern": "The Old Dragon",
+                       "tavern_picture": "innkeeper"}
     # ---- the quest and the printed journal (studio side: Edit quests, Edit journal)
     ids = {(mn, e["name"]): e["id"] for mn, m in pr.maps.items() for e in m["events"]}
     pr.doc["quests"] = [{
