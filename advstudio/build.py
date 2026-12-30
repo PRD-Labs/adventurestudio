@@ -140,10 +140,18 @@ class Names:
     def flag(self, name):
         k = name.strip().lower()
         if k not in self.flags:
-            if len(self.flags) >= 256:
+            if len(self.flags) >= 240:                # (240-255: the NPCs', set while they are with the party)
                 raise KeyError(name)
             self.flags[k] = len(self.flags)
         return self.flags[k]
+
+    def npc(self, name):
+        """-> (number 0-15, the NPC) for an NPC or hireling by name."""
+        k = " ".join(name.split()).lower()
+        for i, c in enumerate(self.pr.doc.get("npcs", [])[:16]):
+            if " ".join((c.get("name") or "").split()).lower() == k:
+                return i, c
+        raise KeyError(name)
 
     def counter(self, name):
         k = name.strip().lower()
@@ -751,25 +759,9 @@ class Builder:
         for i, c in enumerate(party):
             if i not in books:
                 continue
-            kname = (books[i].get("magic") or "").lower()
-            k = next((n for n, kd in enumerate(kinds) if kd.get("name", "").lower() == kname), None)
-            if k is None:
+            mem = self.caster_mem(c, books[i])
+            if mem is None:
                 continue
-            inbook = {n.lower() for n in books[i].get("spells", [])}
-            room = MG.point_table(kinds[k])[min(12, max(1, int(c.get("level", 1)))) - 1]
-            ids = sorted((n + 1 for n, sp in enumerate(spells)
-                          if (sp.get("kind") or "").lower() == kname and sp["name"].lower() in inbook),
-                         key=lambda n: (int(spells[n - 1].get("level", 1)), n))
-            mem, took = [], 0          # each of their book's spells in turn (cheapest first) while they fit
-            added = True
-            while added and len(mem) < MG.MAX_MEM:
-                added = False
-                for n in ids:
-                    c_ = MG.cost(spells[n - 1].get("level", 1), n in mem)
-                    if took + c_ <= room and len(mem) < MG.MAX_MEM:
-                        mem.append(n)
-                        took += c_
-                        added = True
             st[880 + 16 * i:880 + 16 * i + len(mem)] = bytes(mem)
             st[976 + 2 * i], st[977 + 2 * i] = 0xFF, 0xFF
         # the clock and hunger
@@ -781,33 +773,9 @@ class Builder:
         st[875] = max(0, min(255, int(tm.get("overworld", 60))))
         st[876] = 1 if pr.doc.get("hunger", True) else 0
         for i, c in enumerate(party):
-            r = bytearray(32)
-            r[0:10] = screen_codes(c["name"].ljust(10)[:10])
-            cls = CLASSES.index(c.get("class", "fighter")) if c.get("class", "fighter") in CLASSES else 0
-            lvl = max(1, min(255, int(c.get("level", 1))))
-            hp = max(1, int(c.get("hp", 8)))
-            r[10], r[11], r[12], r[13], r[14] = cls, lvl, hp, hp, 0
-            r[15], r[16], r[17] = int(c.get("str", 12)), int(c.get("dex", 12)), int(c.get("con", 12))
-            st[112 + i] = max(3, min(18, int(c.get("cha", 10))))        # charisma (S_CHA)
-            st[118 + i] = max(3, min(18, int(c.get("int", 10))))        # intelligence (S_INT)
-            r[18] = max(1, 21 - lvl if cls == 0 else 20 - (lvl - 1) // 2)
-            r[19] = 10
-            for k, key in enumerate(("weapon", "armour", "shield")):
-                nm = c.get(key) or ""
-                if nm:
-                    try:
-                        r[20 + k] = self.names.item(nm)
-                    except KeyError:
-                        self.problem("character %s" % c["name"], "no item called %r" % nm)
-            xp = max(int(c.get("xp", 0) or 0), xp_for_level(lvl))     # (at least what their level took)
-            xp = min(xp, 0xFFFFFF)
-            r[23], r[24] = xp & 0xFF, (xp >> 8) & 0xFF
-            st[596 + 4 * i + 3] = xp >> 16                                # (the third byte: with their load)
-            icon = c.get("icon") or CLASSES[cls]
-            if icon not in self.icons:
-                self.problem("character %s" % c["name"], "no icon called %r" % icon)
-            r[25] = self.icons.get(icon, 0)
-            r[26] = int(c.get("move", 3))
+            r, cha, intl, xp3 = self.char_record(c)
+            st[112 + i], st[118 + i] = cha, intl                        # (S_CHA, S_INT)
+            st[596 + 4 * i + 3] = xp3                                   # (the third byte: with their load)
             st[128 + 32 * i:160 + 32 * i] = r
         t = screen_codes(pr.doc.get("title", "")[:40].center(40))
         st[448:488] = t
@@ -821,6 +789,7 @@ class Builder:
             else:
                 self.problem("start", "the start tavern's picture %r isn't one of the pictures" % sp)
         self.files["START"] = prg(0x6000, st)
+        self.npc_files()
         # a new game can start in a tavern (TAVSTART: its name as TVNAME holds it, and its kind)
         stv = (pr.doc.get("start", {}).get("tavern") or "").strip()
         if stv:
@@ -1024,6 +993,109 @@ class Builder:
         if big:                                # ("load everything now" reads each to $8000-$CFFF)
             raise BuildError(["%s is too big for the REU start (20K at most)" % ", ".join(big)])
         return prg(0x0801, bytes(out))
+
+    def char_record(self, c):
+        """A character from the studio (the party's, an NPC's) -> (32-byte record, charisma,
+        intelligence, the experience's third byte)."""
+        r = bytearray(32)
+        r[0:10] = screen_codes(c["name"].ljust(10)[:10])
+        cls = CLASSES.index(c.get("class", "fighter")) if c.get("class", "fighter") in CLASSES else 0
+        lvl = max(1, min(255, int(c.get("level", 1))))
+        hp = max(1, int(c.get("hp", 8)))
+        r[10], r[11], r[12], r[13], r[14] = cls, lvl, hp, hp, 0
+        r[15], r[16], r[17] = int(c.get("str", 12)), int(c.get("dex", 12)), int(c.get("con", 12))
+        r[18] = max(1, 21 - lvl if cls == 0 else 20 - (lvl - 1) // 2)
+        r[19] = 10
+        for k, key in enumerate(("weapon", "armour", "shield")):
+            nm = c.get(key) or ""
+            if nm:
+                try:
+                    r[20 + k] = self.names.item(nm)
+                except KeyError:
+                    self.problem("character %s" % c["name"], "no item called %r" % nm)
+        xp = max(int(c.get("xp", 0) or 0), xp_for_level(lvl))     # (at least what their level took)
+        xp = min(xp, 0xFFFFFF)
+        r[23], r[24] = xp & 0xFF, (xp >> 8) & 0xFF
+        icon = c.get("icon") or CLASSES[cls]
+        if icon not in self.icons:
+            self.problem("character %s" % c["name"], "no icon called %r" % icon)
+        r[25] = self.icons.get(icon, 0)
+        r[26] = max(1, min(12, int(c.get("move", 3) or 3)))
+        return (r, max(3, min(18, int(c.get("cha", 10)))), max(3, min(18, int(c.get("int", 10)))), xp >> 16)
+
+    def caster_mem(self, c, book):
+        """The spells a caster starts with memorised: each of their book's spells in turn (cheapest
+        first) while they fit their level's slots; None if the book's magic isn't one of ours."""
+        from . import magic as MG
+        pr = self.pr
+        kinds = MG.kinds(pr.doc)
+        spells = pr.spells[:MG.MAX_SPELLS]
+        kname = (book.get("magic") or "").lower()
+        k = next((n for n, kd in enumerate(kinds) if kd.get("name", "").lower() == kname), None)
+        if k is None:
+            return None
+        inbook = {n.lower() for n in book.get("spells", [])}
+        room = MG.point_table(kinds[k])[min(12, max(1, int(c.get("level", 1)))) - 1]
+        ids = sorted((n + 1 for n, sp in enumerate(spells)
+                      if (sp.get("kind") or "").lower() == kname and sp["name"].lower() in inbook),
+                     key=lambda n: (int(spells[n - 1].get("level", 1)), n))
+        mem, took = [], 0
+        added = True
+        while added and len(mem) < MG.MAX_MEM:
+            added = False
+            for n in ids:
+                c_ = MG.cost(spells[n - 1].get("level", 1), n in mem)
+                if took + c_ <= room and len(mem) < MG.MAX_MEM:
+                    mem.append(n)
+                    took += c_
+                    added = True
+        return mem
+
+    def npc_files(self):
+        """NPCA..NPCP: the studio's NPCs and hirelings, each the character's arrays in the engine's
+        order (tavern.s arr_lo): record 32, purse 6, notes 6, pack 8, uses 8, load 4, fed 1, mem 16,
+        ready 2, book 5, hunger 1, id 2 ($FF + their number), afflictions 1, charisma 1, intelligence 1."""
+        from . import magic as MG
+        pr = self.pr
+        for k, c in enumerate(pr.doc.get("npcs", [])[:16]):
+            who = "NPC %s" % c.get("name", "")
+            r, cha, intl, xp3 = self.char_record(c)
+            purse = bytearray(6)
+            for kind, n in enumerate(M.coins(int(c.get("money_d", 0) or 0))):
+                n = min(65535, n)
+                purse[2 * kind], purse[2 * kind + 1] = n & 0xFF, n >> 8
+            pack, uses = bytearray(8), bytearray(8)
+            items, book = [], None
+            if c.get("spellbook"):
+                it = pr.item(c["spellbook"])
+                if not it or it.get("type") != "book":
+                    self.problem(who, "%r is not a spellbook" % c["spellbook"])
+                else:
+                    items.append(it)
+                    book = it
+            for nm in c.get("items", []) or []:
+                it = pr.item(nm)
+                if not it:
+                    self.problem(who, "no item called %r" % nm)
+                else:
+                    items.append(it)
+            if len(items) > 8:
+                self.problem(who, "carries more than 8 things; the rest are left out")
+            for j, it in enumerate(items[:8]):
+                pack[j] = self.names.item(it["name"])
+                uses[j] = item_meals(it)
+            mem, rdy, bk = bytearray(16), bytearray(2), bytearray(5)
+            if book:
+                bk[:] = MG.book_bits(book.get("spells", []), pr.spells)
+                m = self.caster_mem(c, book) or []
+                mem[:len(m)] = bytes(m)
+                rdy[:] = b"\xff\xff"
+            load = bytes([0, 0, 0, xp3])
+            data = (bytes(r) + purse + bytes(6) + pack + uses + load + b"\0" + mem + rdy + bk + b"\0"
+                    + bytes([k, 0xFF, 0, cha, intl]))
+            self.files["NPC" + chr(65 + k)] = prg(0xA000, data)
+        if len(pr.doc.get("npcs", [])) > 16:
+            self.problem("NPCs", "at most 16 NPCs and hirelings; the rest are left out")
 
     def tavern_kinds(self):
         """[(tavern id, kind)]: 0 an ordinary tavern, 1 transfer out, 2 transfer in and out (where

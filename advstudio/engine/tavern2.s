@@ -343,7 +343,10 @@ import: lda XBUF
 newid:  jsr rnd
         sta S_UIDLO,x
         jsr rnd
-        sta S_UIDHI,x
+        cmp #$ff                ; ($FF: the studio's NPCs)
+        bne @n
+        lsr a
+@n:     sta S_UIDHI,x
         rts
 
 spp2:   lda spp

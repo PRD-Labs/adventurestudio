@@ -127,6 +127,8 @@ gadv:   jsr fixname
 
 ; ---- the fallen are buried ---------------------------------------------------------
 bury:   lda #0
+        sta S_FLAGS+30          ; (the NPCs are gone with them: their flags, 240-255)
+        sta S_FLAGS+31
         sta TVTYPE              ; (no transfer mark)
         sta gv_c
         jsr gload

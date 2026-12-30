@@ -244,6 +244,7 @@ class MainMenu(tk.Frame):
              ("EDIT QUESTS", "quests", True), ("EDIT JOURNAL", "journal", True),
              ("EDIT TAVERNS", "taverns", True), ("EDIT TAVERN RUMOURS", "rumours", True),
              ("EDIT COMMON SCRIPTS (CALLED FROM ANY EVENT)", "common", True),
+             ("EDIT NPCS AND HIRELINGS", "npcs", True),
              ("EDIT SECRET MARKS & CODE WHEEL", "wheel", True),
              ("CHECK ADVENTURE", "check", True),
              ("DRAW ART: WALLS, PICTURES, TILES, ICONS, FONT", "art", True), ("", None, False),
@@ -397,6 +398,9 @@ class MainMenu(tk.Frame):
 
     def do_common(self):
         self.app.show(CommonScreen)
+
+    def do_npcs(self):
+        self.app.show(NpcScreen)
 
     def do_taverns(self):
         self.app.show(TavernScreen)
@@ -2454,6 +2458,179 @@ class TavernScreen(Screen):
         mname, eid = self.tv[self.cur]["places"][sel[0]][:2]
         self.app.show(MapScreen)
         self.app.screen.goto(mname, eid)
+
+
+class NpcScreen(Screen):
+    """NPCs and hirelings: characters made here who join the party by script (join npc NAME,
+    hire NAME) and leave by script (npc NAME leaves) - a hireling has a fee and wages."""
+    title = "NPCs and hirelings"
+    NUMS = ("level", "hp", "str", "dex", "con", "int", "cha", "move")
+    MONEYS = (("money_d", "Money they carry (£ s d)"), ("fee_d", "Fee to hire (£ s d)"), ("wage_d", "Wages (£ s d)"))
+
+    def __init__(self, parent, app):
+        super().__init__(parent, app)
+        body = tk.Frame(self, bg=BG)
+        body.pack(fill="both", expand=True)
+        left = boxed(body, "NPCs and hirelings (16 at most)")
+        left.pack(side="left", fill="y", padx=6, pady=4)
+        self.lb = listbox(left, width=26, height=16)
+        self.lb.pack(padx=6, pady=4)
+        on_select(self.lb, self.pick)
+        r = tk.Frame(left, bg=BG)
+        r.pack()
+        button(r, "New NPC", lambda: self.new("npc")).pack(side="left", padx=2)
+        button(r, "New hireling", lambda: self.new("hireling")).pack(side="left", padx=2)
+        button(left, "Delete", self.delete).pack(pady=4)
+        cb = boxed(body, "Character")
+        cb.pack(side="left", fill="both", padx=6, pady=4)
+        items = [""] + [it["name"] for it in self.pr.items]
+        choices = {"class": P.CLASSES, "weapon": items, "armour": items, "shield": items,
+                   "icon": self.pr.list_art("icons"), "kind": ["npc", "hireling"],
+                   "spellbook": [""] + [it["name"] for it in self.pr.items if it.get("type") == "book"]}
+        self.cv = {}
+        fields = [("kind", "Kind", None)] + SettingsScreen.PCF + [(k, t, 10) for k, t in self.MONEYS]
+        for i, (k, t, w) in enumerate(fields):
+            label(cb, t, font=FONT_S).grid(row=i, column=0, sticky="w", padx=6)
+            v = tk.StringVar()
+            self.cv[k] = v
+            (combo(cb, choices[k], v, 18) if k in choices else entry(cb, v, w)).grid(row=i, column=1, sticky="w", pady=1)
+        pk = boxed(body, "What they carry (8 at most)")
+        pk.pack(side="left", fill="y", padx=6, pady=4)
+        self.items_lb = listbox(pk, width=18, height=8)
+        self.items_lb.pack(padx=6, pady=4)
+        self.item = tk.StringVar()
+        combo(pk, items[1:], self.item, 16).pack(padx=6)
+        rr = tk.Frame(pk, bg=BG)
+        rr.pack(pady=4)
+        button(rr, "Add", self.item_add).pack(side="left", padx=2)
+        button(rr, "Remove", self.item_remove).pack(side="left", padx=2)
+        self.used = label(pk, "", fg=CYAN, font=FONT_S, justify="left", wraplength=260)
+        self.used.pack(anchor="w", padx=6, pady=6)
+        label(self, "SCRIPTS:  join npc Old Tam   /   npc Old Tam leaves   /   if npc Old Tam is with us\n"
+                    "HIRELINGS:  hire Gorm  (the fee, then he joins)   /   pay wages  (every hireling with the party is "
+                    "paid,\nor leaves - put it in a common script and call it at the gates and bridges)   /   pay wages Gorm\n"
+                    "ONCE IN THE PARTY THEY ARE ORDINARY CHARACTERS: THE PLAYER PLAYS THEM, THEY SAVE, FIGHT AND CAN DIE.",
+              fg=GREY, font=FONT_S, justify="left").pack(anchor="w", padx=8, pady=4)
+        self.cur = None
+        self.show()
+
+    def recs(self):
+        return self.pr.doc.setdefault("npcs", [])
+
+    def show(self, keep=None):
+        self.lb.delete(0, "end")
+        for c in self.recs():
+            self.lb.insert("end", "%-10s %-8s %s" % (c.get("name", ""), c.get("kind", "npc"), c.get("class", "")))
+        if keep is not None and 0 <= keep < len(self.recs()):
+            self.lb.selection_set(keep)
+            self.cur = keep
+            self.load()
+
+    def load(self):
+        c = self.recs()[self.cur]
+        for k, v in self.cv.items():
+            if k in dict(self.MONEYS):
+                v.set(MONEY.fmt(int(c.get(k, 0) or 0)))
+            else:
+                dflt = {"kind": "npc", "move": 3, "level": 1, "hp": 8, "str": 12, "dex": 12, "con": 12,
+                        "int": 10, "cha": 10, "class": "fighter"}.get(k, "")
+                v.set(str(c.get(k, dflt)))
+        self.items_lb.delete(0, "end")
+        for n in c.get("items", []):
+            self.items_lb.insert("end", n)
+        from advstudio import script as S
+        nm = c.get("name", "").lower()
+        uses = []
+        pat = re.compile(r"(?im)^\s*(?:join\s+(?:npc\s+|hireling\s+)?|hire\s+|dismiss\s+|npc\s+)%s\b" % re.escape(nm))
+        for mn in self.pr.map_names():
+            for e in self.pr.maps[mn].get("events", []):
+                if pat.search(e.get("script", "")):
+                    uses.append("%s (%s)" % (e.get("name", ""), mn))
+        self.used.config(text=("USED BY: " + ", ".join(uses[:8])) if uses else "NO EVENT USES THEM YET.")
+
+    def commit(self):
+        if self.cur is None or self.cur >= len(self.recs()):
+            return
+        c = self.recs()[self.cur]
+        for k, v in self.cv.items():
+            val = v.get().strip()
+            if k in self.NUMS:
+                try:
+                    val = int(val or 0)
+                except ValueError:
+                    continue
+            elif k in dict(self.MONEYS):
+                try:
+                    val = MONEY.parse(val or "0")
+                except ValueError:
+                    self.app.say("write money like  2s 6d  or  £1", RED)
+                    continue
+            elif k == "name":
+                val = val.upper()[:10]
+            if c.get(k) != val:
+                c[k] = val
+                self.app.changed()
+
+    def pick(self):
+        sel = self.lb.curselection()
+        if not sel:
+            return
+        self.commit()
+        self.cur = sel[0]
+        self.load()
+        self.lb.delete(self.cur)
+        c = self.recs()[self.cur]
+        self.lb.insert(self.cur, "%-10s %-8s %s" % (c.get("name", ""), c.get("kind", "npc"), c.get("class", "")))
+        self.lb.selection_set(self.cur)
+
+    def new(self, kind):
+        self.commit()
+        if len(self.recs()) >= 16:
+            self.app.say("16 NPCs and hirelings at most", RED)
+            return
+        names = {c.get("name", "") for c in self.recs()}
+        base = "GUIDE" if kind == "npc" else "SELLSWORD"
+        n, i = base, 1
+        while n in names:
+            i += 1
+            n = (base[:9 - len(str(i))] + str(i))[:10]
+        c = {"name": n, "kind": kind, "class": "fighter" if kind == "hireling" else "thief", "level": 1,
+             "hp": 8, "str": 12, "dex": 12, "con": 12, "int": 10, "cha": 10, "move": 3, "items": [],
+             "money_d": 0, "fee_d": 24 if kind == "hireling" else 0, "wage_d": 12 if kind == "hireling" else 0}
+        self.recs().append(c)
+        self.app.changed()
+        self.show(len(self.recs()) - 1)
+
+    def delete(self):
+        if self.cur is None:
+            return
+        c = self.recs()[self.cur]
+        if not messagebox.askyesno(APP, "Delete %s?" % c.get("name", "")):
+            return
+        del self.recs()[self.cur]
+        self.cur = None
+        self.app.changed()
+        self.show(0 if self.recs() else None)
+
+    def item_add(self):
+        if self.cur is None or not self.item.get():
+            return
+        c = self.recs()[self.cur]
+        its = c.setdefault("items", [])
+        if len(its) >= 8 - (1 if c.get("spellbook") else 0):
+            self.app.say("8 things at most (a spellbook counts)", RED)
+            return
+        its.append(self.item.get())
+        self.app.changed()
+        self.load()
+
+    def item_remove(self):
+        sel = self.items_lb.curselection()
+        if self.cur is None or not sel:
+            return
+        del self.recs()[self.cur]["items"][sel[0]]
+        self.app.changed()
+        self.load()
 
 
 class CommonScreen(Screen):

@@ -586,6 +586,8 @@ class Compiler:
             if tl is not None and name not in tl:
                 tl.append(name)
             self.code += bytes([OP["tavern"], len(name)]) + name.encode("ascii") + bytes([kind])
+        elif kw in ("join", "npc", "hire", "dismiss") or (kw == "pay" and re.match(r"wages\b", r, re.I)):
+            self.npc_statement(n, l, kw, r)
         elif kw == "pick":                            # pick someone ["WHO DRINKS?"]: the player picks
             m = re.match(r'(?:someone|a\s+character|one|who)\s*("(?:[^"\\]|\\.)*")?\s*$', r, re.I)
             if not m:
@@ -815,6 +817,64 @@ class Compiler:
             p, s, d = M.coins(M.parse(text))           # e.g. 2/6
         return min(p, 65535), min(s, 65535), min(d, 65535)
 
+    def npc_look(self, n, name):
+        try:
+            return self.names.npc(name)
+        except (KeyError, AttributeError):
+            raise ScriptError(n, "no NPC or hireling called %r (Edit NPCs and hirelings)" % name.strip())
+
+    def npc_op(self, k, mode):
+        """the tavern op on file NPCA.. : 3 join, 4 leave (result 1: done)."""
+        nm = "NPC" + chr(65 + k)
+        self.code += bytes([OP["tavern"], len(nm)]) + nm.encode("ascii") + bytes([mode])
+
+    def npc_statement(self, n, l, kw, r):
+        """join npc NAME / npc NAME joins / npc NAME leaves / dismiss NAME / hire NAME /
+        pay wages [NAME] - the last two written out as script lines here (they use take money)."""
+        from . import money as M
+        lr = r.strip()
+        m = None
+        if kw == "join":
+            m = re.match(r"(?:npc\s+|hireling\s+)?(.+)$", lr, re.I)
+            k, _c = self.npc_look(n, m.group(1))
+            return self.npc_op(k, 3)
+        if kw == "npc":
+            m = re.match(r"(.+?)\s+(joins|leaves|goes)$", lr, re.I)
+            if not m:
+                raise ScriptError(n, "write: npc Old Tam joins  /  npc Old Tam leaves")
+            k, _c = self.npc_look(n, m.group(1))
+            return self.npc_op(k, 3 if m.group(2).lower() == "joins" else 4)
+        if kw == "dismiss":
+            k, _c = self.npc_look(n, re.sub(r"^(?:npc|hireling)\s+", "", lr, flags=re.I))
+            return self.npc_op(k, 4)
+        if kw == "hire":                              # the fee, then they join (not twice)
+            name = re.sub(r"^(?:npc|hireling)\s+", "", lr, flags=re.I)
+            k, c = self.npc_look(n, name)
+            fee = int(c.get("fee_d", 0) or 0)
+            body = ["if not npc %s is with us" % name, "join npc %s" % name]
+            if fee:
+                body += ["if result 1", "take money %dd" % fee, "if not paid", "npc %s leaves" % name, "end", "end"]
+            body += ["end"]
+        else:                                         # pay wages [NAME]: each hireling with the party
+            m = re.match(r"wages(?:\s+(?:to\s+|of\s+)?(.+))?$", lr, re.I)
+            if m.group(1):
+                k, c = self.npc_look(n, m.group(1))
+                who = [c]
+            else:
+                who = [c for c in self.names.pr.doc.get("npcs", [])[:16]
+                       if c.get("kind") == "hireling" and int(c.get("wage_d", 0) or 0)]
+            body = []
+            for c in who:
+                nm, w = c.get("name", ""), int(c.get("wage_d", 0) or 0)
+                if not w:
+                    continue
+                body += ["if npc %s is with us" % nm,
+                         'say "%s WANTS THE WAGES: %s."' % (nm.upper().replace('"', "'"), M.fmt(w).upper()),
+                         "take money %dd" % w, "if not paid",
+                         'say "%s LEAVES THE PARTY."' % nm.upper().replace('"', "'"),
+                         "npc %s leaves" % nm, "end", "end"]
+        self.lines[self.i:self.i] = [(n, b) for b in body]
+
     def condition(self, n, c):
         """Emit code leaving the result in the engine's register; returns True if negated."""
         c = c.strip()
@@ -830,6 +890,11 @@ class Compiler:
         if lc.startswith("flag "):
             self.emit("testf", self.look("flag", c[5:], n))
             return neg
+        m = re.match(r"(?:npc|hireling)\s+(.+?)\s+is\s+(not\s+)?(?:with\s+(?:us|the\s+party)|here|in\s+the\s+party)$", c, re.I)
+        if m:                                       # the NPC's flag: 240 + their number
+            k, _c = self.npc_look(n, m.group(1))
+            self.emit("testf", 240 + k)
+            return neg != bool(m.group(2))
         m = re.match(r"(someone|(?:the\s+)?party)\s+carr(?:y|ies)\s+(?:more\s+than|over)\s+(\d+)\s*(?:lb|lbs|pounds?)?$", lc)
         if m:                                       # how much is carried: one character, or all
             v = self.num(m.group(2), n, 0, 65535)
@@ -1133,7 +1198,7 @@ poisoned diseased sick afflicted poison disease up down at least most above belo
 STARTERS = set("""say pause clear picture choose shop set counter give take tavern bank detect till
 trade fight damage heal check raise graveyard rest feed pass wait teleport go goto block stop win lose
 if else end while for repeat break next sub call return turn face push ask rumour rumor tales
-reputation afflict cure lower pick""".split())
+reputation afflict cure lower pick join hire dismiss npc wages""".split())
 
 
 def spans(text):

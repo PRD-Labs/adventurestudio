@@ -376,6 +376,30 @@ sample's cave with the goblins and stands behind the Goblin King.
 **Scripts share parts:** `sub NAME ... end` and `call NAME` (shops use it for what the
 shopkeeper says, so a big shop fits on a map).
 
+**NPCs and hirelings** (*Main menu -> Edit NPCs and hirelings*) are characters you make in the
+studio - name, class, level, abilities, gear, money, what they carry - who join and leave the
+party by script. Up to 16. Once in the party they are ordinary characters: the player plays them,
+and they save, fight, level and can die like anyone.
+
+```
+join npc Old Tam                 he joins (result 1: he did; 0: the party is full)
+npc Old Tam leaves               he goes, with what he carries   (also: dismiss Old Tam)
+if npc Old Tam is with us        (or: is not with us)
+```
+
+A **hireling** also has a **fee** and **wages**. `hire Gorm` asks the fee on the paying screen and
+he joins if it is paid (not again if he is already with you). `pay wages` asks each hireling in
+the party for their wages; whoever isn't paid leaves. Put it in a common script and call it at
+the choke points - the bridge, the city gate, the tavern door - and the party pays its way:
+
+```
+common script "wage day":    pay wages
+any bridge event:            call wage day
+```
+
+(`pay wages Gorm` pays one.) An NPC left in a tavern can be taken on again there; a dead one is
+buried with the rest.
+
 **Common scripts** (*Main menu -> Edit common scripts*) are written once and run from any event
 with `call NAME` - the debt collector's leg breakers turning up in five alleys, a speech the
 captain makes wherever he is met. The event carries on after it (`return` leaves it early, `stop`

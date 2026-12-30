@@ -365,7 +365,10 @@ ovnew2: ldx #5                  ; the party: new characters (2 random bytes each
         sta S_UIDLO,x
         jsr rnd
         eor $a2
-        sta S_UIDHI,x
+        cmp #$ff                ; ($FF: the studio's NPCs)
+        bne @h
+        lsr a
+@h:     sta S_UIDHI,x
         dex
         bpl @u
         jsr ldfix

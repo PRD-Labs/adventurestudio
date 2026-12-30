@@ -40,8 +40,11 @@ XF_CHA  = 100                   ; charisma
 XF_INT  = 101                   ; intelligence
 XF_KINDS= 102
 
-tavern:
-        jsr scan
+tavern: lda TVTYPE                ; (3 and up: an NPC joins or leaves - npcop)
+        cmp #3
+        bcc @tv
+        jmp npcop
+@tv:    jsr scan
 @draw:  jsr tvdraw
 @key:   jsr getkey
         cmp #'R'
@@ -271,8 +274,13 @@ arrp:   lda tv_j
 
 ; character X leaves the party: the ones after move up
 partyout:
-        stx tv_ch
-        lda #0
+        jsr partyrm
+        jmp tvafter
+partyrm:stx tv_ch               ; (an NPC going: their flag cleared)
+        jsr npcflag
+        bcs @nf
+        jsr clrflag
+@nf:    lda #0
         sta tv_j
 @a:     ldx tv_ch
         jsr arrp                ; p2 = theirs, X = size
@@ -309,10 +317,11 @@ partyout:
         cmp #arr_n
         bne @a
         dec S_NPC
-        jmp tvafter
+        rts
 
 ; a new character goes in place S_NPC (export/import/rolled have filled it in)
 partynew:
+        jsr npcmark
         inc S_NPC
 tvafter:
         jsr allstats
@@ -332,6 +341,117 @@ tvafter:
         bne @bl
         jsr roster
         jmp status
+
+; ---- NPCs: characters the studio made, who join and leave by script.  Each is a file NPCA..NPCP
+; (the character's arrays, in arr order: already this adventure's numbers), told apart in the party
+; by their id bytes: S_UIDHI $FF, S_UIDLO their number (rolled characters never get $FF).  While one
+; is in the party their flag, 240 + number, is set: so  if npc NAME is with us  is a flag test.
+; TVNAME = the file's name, TVTYPE 3 join, 4 leave -> result 1 done, 0 not (no room; not with us)
+npcop:  ldx TVNAME
+        lda TVNAME,x            ; (NPCA: number 0)
+        sec
+        sbc #'A'
+        sta tv_k
+        lda #0
+        sta S_VARS+61
+        lda TVTYPE
+        cmp #4
+        beq @out
+        jsr npcfind             ; (already with us: done)
+        bcc @yes
+        lda S_NPC
+        cmp #6
+        bcs @r
+        ldx TVNAME
+@fn:    lda TVNAME,x
+        sta fname-1,x
+        dex
+        bne @fn
+        lda TVNAME
+        sta fnlen
+        jsr ldat
+        .word XBUF
+        bcs @r
+        lda #<XBUF
+        sta p1
+        lda #>XBUF
+        sta p1+1
+        lda #0
+        sta tv_j
+@a:     ldx S_NPC
+        jsr arrp                ; p2 = theirs, X = the size
+        stx tv_n
+        ldy #0
+@b:     lda (p1),y
+        sta (p2),y
+        iny
+        cpy tv_n
+        bne @b
+        tya
+        clc
+        adc p1
+        sta p1
+        bcc @c
+        inc p1+1
+@c:     inc tv_j
+        lda tv_j
+        cmp #arr_n
+        bne @a
+        ldx S_NPC
+        jsr npcflag
+        jsr setflag
+        inc S_NPC
+        jsr allstats
+        jsr allloads
+@yes:   lda #1
+        sta S_VARS+61
+@r:     rts
+@out:   jsr npcfind
+        bcs @r
+        jsr partyrm
+        jsr allstats
+        jsr allloads
+        jmp @yes
+; the NPC number tv_k in the party? carry clear: yes, X their place
+npcfind:ldx S_NPC
+@l:     dex
+        bmi @no
+        lda S_UIDHI,x
+        cmp #$ff
+        bne @l
+        lda S_UIDLO,x
+        cmp tv_k
+        bne @l
+        clc
+        rts
+@no:    sec
+        rts
+; character X: an NPC? carry clear: yes, A = their flag
+npcflag:lda S_UIDHI,x
+        cmp #$ff
+        bne @no
+        lda S_UIDLO,x
+        and #15
+        ora #240
+        clc
+        rts
+@no:    sec
+        rts
+; place S_NPC has just been filled from XBUF (a tavern, a grave): an NPC of this adventure? flag on
+npcmark:ldx S_NPC
+        jsr npcflag
+        bcs @r
+        pha
+        ldy #3
+@ad:    lda XBUF+XF_ADV,y
+        cmp S_ADVID,y
+        bne @no
+        dey
+        bpl @ad
+        pla
+        jmp setflag
+@no:    pla
+@r:     rts
 
 ; empty place X (all arrays)
 partyclear:
