@@ -1120,6 +1120,15 @@ ARC's checksum, which ARC/X checks as it unpacks.
 The build also writes the same files as a `.d81` image (a 1581, VICE, or a CMD HD 1581
 partition: `LOAD"GAME",8` / `RUN`), a zip and a folder (SD2IEC: copy the folder's files).
 
+A 1581 disk holds 3,160 blocks and 296 files. If the adventure doesn't fit on one, with room left
+for saved games, the graveyard and the taverns, the build makes a set of 1581 disks instead:
+`NAME_1.d81`, `NAME_2.d81` and so on. They work exactly like the 1541 set described below.
+Start with `LOAD"*",8` and `RUN` (BOOT is the first file on disk 1). The game asks for the disk it
+needs and saves on disk 1. Most adventures fit on one 1581; it takes close to 100 full maps to
+need two. *From 1581 disks* on the compile screen test-plays the set, with a button for each
+disk. If an adventure can't be put on disks at all, the compile log says why, and the ARC,
+the folder and the cartridge are still written.
+
 ### On 1541 disks
 
 The build also puts the game on **1541 disks**: `NAME.d64`, or `NAME_1.d64`, `NAME_2.d64` ...
@@ -1159,8 +1168,8 @@ their disks as usual.
 
 An SD2IEC with a swap list, a 1571, an Ultimate or a Pi1541 all take the same images. *From
 1541 disks* on the compile screen test-plays the set in the studio, with a button for each disk
-to swap them yourself. Limits: 8 disks, 100 maps. A d81 holds less than eight 1541 disks, so
-anything that fits a 1581 fits.
+to swap them yourself. Limits: 8 disks, 100 maps. Eight 1541 disks hold more than one 1581,
+and an adventure too big for one 1581 becomes a set of 1581 disks too (above).
 
 ### With an REU (disk, CMD HD, SD2IEC, VICE)
 

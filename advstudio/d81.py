@@ -5,6 +5,8 @@ Write a 1581 disk image (.d81): 80 tracks x 40 sectors x 256 bytes.  VICE runs i
 
 TRACKS, SECTORS = 80, 40
 DIRT = 40
+CAPACITY = 3160                 # blocks free on an empty disk (track 40 is the directory's)
+DIR_ENTRIES = 296               # 37 directory sectors (40/3-39) x 8
 
 
 def _pet(name, n=16):
@@ -13,6 +15,12 @@ def _pet(name, n=16):
 
 
 def make_d81(path, files, disk_name="ADVENTURE", disk_id="AS"):
+    """files: [(name, bytes)] in directory order -> blocks free.  ValueError if they don't fit."""
+    total = sum(max(1, (len(d) + 253) // 254) for _, d in files)
+    if total > CAPACITY:
+        raise ValueError("%d blocks: a 1581 disk holds %d" % (total, CAPACITY))
+    if len(files) > DIR_ENTRIES:
+        raise ValueError("%d files: a 1581 disk's directory holds %d" % (len(files), DIR_ENTRIES))
     img = bytearray(TRACKS * SECTORS * 256)
     used = {(DIRT, 0), (DIRT, 1), (DIRT, 2)}
 
@@ -83,7 +91,7 @@ def make_d81(path, files, disk_name="ADVENTURE", disk_id="AS"):
                 bits |= 1 << s
             img[e + 1:e + 6] = bits.to_bytes(5, "little")
     open(path, "wb").write(img)
-    return path
+    return CAPACITY - total
 
 
 def read_d81(path):
