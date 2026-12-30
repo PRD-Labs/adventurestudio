@@ -564,8 +564,8 @@ paychk: lda S_VARS+59
         cmp #7
 pd_imm  = *-1
         bcc pd_rts
-        lda #$1b
-        jmp tavrun
+        lda #9                  ; (the second overlay's payday)
+        jmp tav2run
 
 ; the rumour's text, with its number put in (op_rumour, in GAME5)
 rumtext:

@@ -1,0 +1,19 @@
+; the tavern overlays' work room (in both: TAV and TAV2)
+XBUF    = $a000                 ; a character's file
+imap    = $b000                 ; 64: item numbers, theirs -> ours (export: wanted)
+smap    = $b040                 ; 41: spells
+kmap    = $b070                 ; 4: kinds of magic
+here    = $b080                 ; 10: who is in each place (0 nobody)
+hinfo   = $b090                 ; 10 x 12: their name, class, level
+tv_i    = $b120
+tv_j    = $b121
+tv_k    = $b122
+tv_n    = $b123
+tv_ch   = $b124
+tv_ptr  = $b125                 ; 2
+tv_t    = $b129                 ; 4
+tv_slot = $b12f
+tvpool  = $b12e                 ; (roll-up: point-buy points left)
+nbuf    = $b130                 ; 10: a new character's name
+tvzp    = $fb                   ; 2 (zero page; free): the file
+tv_cnt  = $fd                   ; 2: where a count goes

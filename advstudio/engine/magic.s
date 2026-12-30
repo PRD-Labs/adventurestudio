@@ -1268,7 +1268,9 @@ op_tavern:                      ; length, name (PETSCII)
         cmp TVNAME
         bne @c
         jsr fetch               ; 0 an ordinary tavern, 1 transfer out, 2 transfer in and out
-        sta TVTYPE
+        sta TVTYPE              ; (3-5: an NPC joins, leaves; pay wages - the second overlay)
+        cmp #3
+        bcs tvnpc
         lda #0                  ; the overlay's entry: 0 tavern, 3 graveyard, 6 burial
 tavrun: ldx #0                  ; (TAV; tav2run: TAV2, the shops' selling and the pawnbrokers)
 tvr:    stx n_tav+3
@@ -1285,6 +1287,7 @@ tvr:    stx n_tav+3
         .word WALLB
 @r:     clc
         rts
+tvnpc:  lda #6
 tav2run:ldx #'2'
         bne tvr
 

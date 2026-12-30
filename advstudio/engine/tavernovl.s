@@ -9,8 +9,6 @@
         jmp ovtitle             ; $b20f
         jmp ovcont              ; $b212
         jmp winsave             ; $b215
-        jmp payday              ; $b218 (the old entry: kept so the numbers stay)
-        jmp payday              ; $b21b
         .include "tavern.s"
         .include "tavern2.s"
         .include "grave.s"

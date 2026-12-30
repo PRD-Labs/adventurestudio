@@ -6,24 +6,7 @@
 ;  name in another adventure can take them in: what that adventure hasn't got is added to it.
 ; ============================================================================
 ; Work room while the tavern is open: the wall set's ($A000-, loaded again on leaving).
-XBUF    = $a000                 ; a character's file
-imap    = $b000                 ; 64: item numbers, theirs -> ours (export: wanted)
-smap    = $b040                 ; 41: spells
-kmap    = $b070                 ; 4: kinds of magic
-here    = $b080                 ; 10: who is in each place (0 nobody)
-hinfo   = $b090                 ; 10 x 12: their name, class, level
-tv_i    = $b120
-tv_j    = $b121
-tv_k    = $b122
-tv_n    = $b123
-tv_ch   = $b124
-tv_ptr  = $b125                 ; 2
-tv_t    = $b129                 ; 4
-tv_slot = $b12f
-tvpool  = $b12e                 ; (roll-up: point-buy points left)
-nbuf    = $b130                 ; 10: a new character's name
-tvzp    = $fb                   ; 2 (zero page; free): the file
-tv_cnt  = $fd                   ; 2: where a count goes
+        .include "tvvars.s"
 
 ; the character's file:  "AC" 2, flags, adventure 4, char 32, purse 6, notes 6, pack 8, uses 8, load 4, fed 1,
 ; mem 16, ready 2, book 5, hunger 1, id 2, afflictions 1, then the kinds of magic (n; n x (number, name 12, slots 12),
@@ -40,11 +23,7 @@ XF_CHA  = 100                   ; charisma
 XF_INT  = 101                   ; intelligence
 XF_KINDS= 102
 
-tavern: lda TVTYPE                ; (3 and up: an NPC joins or leaves - npcop)
-        cmp #3
-        bcc @tv
-        jmp npcop
-@tv:    jsr scan
+tavern: jsr scan
 @draw:  jsr tvdraw
 @key:   jsr getkey
         cmp #'R'
@@ -246,79 +225,12 @@ scan:   lda #0
         bne @l
         rts
 
-; ---- the party's arrays: what a character has, wherever it is kept ----------------
-; arr_tab: base, size of each
-arr_n   = 16
-arr_lo: .byte <S_CHARS, <S_PURSE, <S_NOTES, <S_PACK, <S_USES, <S_LOAD, <S_FED, <S_MEM, <S_RDY, <S_BOOK, <S_HUNGER
-        .byte <S_UIDLO, <S_UIDHI, <S_AFFL, <S_CHA, <S_INT
-arr_hi: .byte >S_CHARS, >S_PURSE, >S_NOTES, >S_PACK, >S_USES, >S_LOAD, >S_FED, >S_MEM, >S_RDY, >S_BOOK, >S_HUNGER
-        .byte >S_UIDLO, >S_UIDHI, >S_AFFL, >S_CHA, >S_INT
-arr_sz: .byte 32, 6, 6, 8, 8, 4, 1, 16, 2, 5, 1, 1, 1, 1, 1, 1
-
-; p2 = array tv_j's entry for character X
-arrp:   lda tv_j
-        tay
-        txa
-        ldx arr_sz,y
-        jsr mul8
-        ldy tv_j
-        lda num
-        clc
-        adc arr_lo,y
-        sta p2
-        lda num+1
-        adc arr_hi,y
-        sta p2+1
-        ldx arr_sz,y
-        rts
+        .include "arrs.s"
 
 ; character X leaves the party: the ones after move up
 partyout:
         jsr partyrm
         jmp tvafter
-partyrm:stx tv_ch               ; (an NPC going: their flag cleared)
-        jsr npcflag
-        bcs @nf
-        jsr clrflag
-@nf:    lda #0
-        sta tv_j
-@a:     ldx tv_ch
-        jsr arrp                ; p2 = theirs, X = size
-        stx tv_n
-        lda #5                  ; bytes to move: (5 - ch) * size
-        sec
-        sbc tv_ch
-        ldx tv_n
-        jsr mul8
-        ldy tv_n
-@m:     lda num
-        ora num+1
-        beq @z
-        lda (p2),y
-        ldy #0
-        sta (p2),y
-        inc p2
-        bne @d
-        inc p2+1
-@d:     ldy tv_n
-        lda num
-        bne @dl
-        dec num+1
-@dl:    dec num
-        jmp @m
-@z:     ldy #0                  ; the last place empty
-        tya
-@zl:    sta (p2),y
-        iny
-        cpy tv_n
-        bne @zl
-        inc tv_j
-        lda tv_j
-        cmp #arr_n
-        bne @a
-        dec S_NPC
-        rts
-
 ; a new character goes in place S_NPC (export/import/rolled have filled it in)
 partynew:
         jsr npcmark
@@ -342,134 +254,6 @@ tvafter:
         jsr roster
         jmp status
 
-; ---- NPCs: characters the studio made, who join and leave by script.  Each is a file NPCA..NPCP
-; (the character's arrays, in arr order: already this adventure's numbers), told apart in the party
-; by their id bytes: S_UIDHI $FF, S_UIDLO their number (rolled characters never get $FF).  While one
-; is in the party their flag, 240 + number, is set: so  if npc NAME is with us  is a flag test.
-; TVNAME = the file's name, TVTYPE 3 join, 4 leave -> result 1 done, 0 not (no room; not with us)
-npcop:  ldx TVNAME
-        lda TVNAME,x            ; (NPCA: number 0)
-        sec
-        sbc #'A'
-        sta tv_k
-        lda #0
-        sta S_VARS+61
-        lda TVTYPE
-        cmp #4
-        beq @out
-        jsr npcfind             ; (already with us: done)
-        bcc @yes
-        lda S_NPC
-        cmp #6
-        bcs @r
-        ldx TVNAME
-@fn:    lda TVNAME,x
-        sta fname-1,x
-        dex
-        bne @fn
-        lda TVNAME
-        sta fnlen
-        jsr ldat
-        .word XBUF
-        bcs @r
-        lda #<XBUF
-        sta p1
-        lda #>XBUF
-        sta p1+1
-        lda #0
-        sta tv_j
-@a:     ldx S_NPC
-        jsr arrp                ; p2 = theirs, X = the size
-        stx tv_n
-        ldy #0
-@b:     lda (p1),y
-        sta (p2),y
-        iny
-        cpy tv_n
-        bne @b
-        tya
-        clc
-        adc p1
-        sta p1
-        bcc @c
-        inc p1+1
-@c:     inc tv_j
-        lda tv_j
-        cmp #arr_n
-        bne @a
-        ldx S_NPC
-        jsr npcflag
-        jsr setflag
-        inc S_NPC
-        jsr allstats
-        jsr allloads
-@yes:   lda #1
-        sta S_VARS+61
-@r:     rts
-@out:   jsr npcfind
-        bcs @r
-        stx tv_i                ; (brought back alive - down will do, not dead - they pay what
-        jsr charstat            ;  the studio set: WAGES' second part, 16 x pounds, shillings,
-        cmp #2                  ;  pence, as coins)
-        bcs @gone
-        jsr ldfix
-        .word n_wages, XBUF
-        bcs @gone
-        lda tv_k                ; x 6
-        asl a
-        sta tv_n
-        asl a
-        adc tv_n
-        tay
-        ldx #0
-        lda #0
-        sta tv_n
-@cp:    lda XBUF+32,y
-        sta mP,x
-        ora tv_n
-        sta tv_n
-        iny
-        inx
-        cpx #6
-        bne @cp
-        lda tv_n
-        beq @gone
-        lda #<txt_paysus
-        ldy #>txt_paysus
-        jsr wsay
-        jsr give_coins
-        jsr showgold
-        jsr pause
-@gone:  ldx tv_i
-        jsr partyrm
-        jsr allstats
-        jsr allloads
-        jmp @yes
-; the NPC number tv_k in the party? carry clear: yes, X their place
-npcfind:ldx S_NPC
-@l:     dex
-        bmi @no
-        lda S_UIDHI,x
-        cmp #$ff
-        bne @l
-        lda S_UIDLO,x
-        cmp tv_k
-        bne @l
-        clc
-        rts
-@no:    sec
-        rts
-; character X: an NPC? carry clear: yes, A = their flag
-npcflag:lda S_UIDHI,x
-        cmp #$ff
-        bne @no
-        lda S_UIDLO,x
-        and #15
-        ora #240
-        clc
-        rts
-@no:    sec
-        rts
 ; place S_NPC has just been filled from XBUF (a tavern, a grave): an NPC of this adventure? flag on
 npcmark:ldx S_NPC
         jsr npcflag
@@ -486,96 +270,6 @@ npcmark:ldx S_NPC
 @no:    pla
 @r:     rts
 
-; ---- pay day (paychk, each step, when the counter days has reached the adventure's pay day):
-; each hireling in the party asks for their wages (file WAGES: 16 x pence) - the paying screen -
-; and whoever isn't paid leaves.  The counter days starts again from 0.
-payday: lda #0
-        sta S_VARS+59
-        jsr ldfix
-        .word n_wages, XBUF
-        bcs @r
-        lda S_NPC
-        sta tv_i                ; (from the last: a hireling leaving moves only those after)
-@l:     dec tv_i
-        bmi @r
-        ldx tv_i
-        lda S_UIDHI,x
-        cmp #$ff
-        bne @l
-        lda S_UIDLO,x
-        and #15
-        asl a
-        tay
-        lda XBUF,y
-        sta mr
-        lda XBUF+1,y
-        sta mr+1
-        ora mr
-        beq @l
-        lda #<txt_wants
-        ldy #>txt_wants
-        jsr wsay
-        jsr pause
-        lda S_SHOP              ; (as take money: change is no trouble)
-        pha
-        lda #255
-        sta S_SHOP
-        jsr pay
-        tax
-        pla
-        sta S_SHOP
-        cpx #1
-        beq @paid
-        lda #<txt_quits
-        ldy #>txt_quits
-        jsr wsay
-        ldx tv_i
-        jsr partyrm
-        jsr allstats
-        jsr allloads
-        jsr pause
-        jmp @l
-@paid:  jsr showgold
-        jmp @l
-@r:     jmp cleartext
-; say: character tv_i's name, then the text at A/Y
-wsay:   sta p1
-        sty p1+1
-        ldx tv_i
-        jsr charptr
-        ldy #10
-@t:     dey
-        lda (p5),y
-        cmp #32
-        beq @t
-        iny
-        sty tv_n
-        ldy #0
-@n:     lda (p5),y
-        sta msgbuf,y
-        iny
-        cpy tv_n
-        bne @n
-        ldx tv_n
-        ldy #0
-@c:     lda (p1),y
-        sta msgbuf,x
-        inx
-        iny
-        cmp #$ff
-        bne @c
-        jsr cleartext
-        jsr setp2i
-        .word msgbuf
-        jmp say
-n_wages:.text "WAGES"
-        .byte 0
-txt_wants: .scr " WANTS THE WAGES."
-        .byte $ff
-txt_quits: .scr " LEAVES THE PARTY, UNPAID."
-        .byte $ff
-txt_paysus: .scr " PAYS THE PARTY AND LEAVES."
-        .byte $ff
 
 ; empty place X (all arrays)
 partyclear:

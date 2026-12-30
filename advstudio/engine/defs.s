@@ -65,6 +65,7 @@ S_TITLE = STATE+448     ; 40 screen codes
 S_TPIC  = STATE+488     ; title picture (255 none)
 S_SPIC  = STATE+495     ; the start tavern's picture (255 none)
 S_HID   = STATE+496     ; hidden items the party has (a bit for each of the 64 items)
+S_OWED  = STATE+504     ; 8: pay days owed to each NPC hireling while dead (a nibble each, 0-15)
 S_PURSE = STATE+512     ; 6 x (pounds, shillings, pence: 16 bits each)
 S_PACK  = STATE+548     ; 6 x 8 things carried
 S_LOAD  = STATE+596     ; 6 x (load in lb: 16 bits, combat movement, spare)

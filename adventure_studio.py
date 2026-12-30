@@ -2489,7 +2489,9 @@ class NpcScreen(Screen):
                    "icon": self.pr.list_art("icons"), "kind": ["npc", "hireling"],
                    "spellbook": [""] + [it["name"] for it in self.pr.items if it.get("type") == "book"]}
         self.cv = {}
-        fields = [("kind", "Kind", None)] + SettingsScreen.PCF + [(k, t, 10) for k, t in self.MONEYS]
+        fields = ([("kind", "Kind", None)] + SettingsScreen.PCF + [(k, t, 10) for k, t in self.MONEYS]
+                  + [("paid_dead", "Wages while dead", None)])
+        choices["paid_dead"] = ["no", "yes - owed"]
         for i, (k, t, w) in enumerate(fields):
             label(cb, t, font=FONT_S).grid(row=i, column=0, sticky="w", padx=6)
             v = tk.StringVar()
@@ -2523,7 +2525,9 @@ class NpcScreen(Screen):
                     "paid,\nor leaves - put it in a common script and call it at the gates and bridges)   /   pay wages Gorm\n"
                     "ONCE IN THE PARTY THEY ARE ORDINARY CHARACTERS: THE PLAYER PLAYS THEM, THEY SAVE, FIGHT AND CAN DIE.\n"
                     "PAYS THE PARTY ON LEAVING: GIVEN WHEN A SCRIPT SAYS  npc NAME leaves  AND THEY ARE ALIVE - A RETAINER FOR "
-                    "BRINGING THEM HOME (NOT\nWHEN THEY QUIT UNPAID, ARE LEFT IN A TAVERN, OR ARE DEAD).",
+                    "BRINGING THEM HOME (NOT\nWHEN THEY QUIT UNPAID, ARE LEFT IN A TAVERN, OR ARE DEAD).  "
+                    "WAGES WHILE DEAD: NO - A DEAD HIRELING ISN'T PAID; YES - THE WAGES ARE OWED, AND ASKED\nFOR ALL AT "
+                    "ONCE AT THE FIRST PAY DAY AFTER THEY ARE RAISED (THEY WERE HIRED TO TRAVEL WITH YOU, ALIVE OR NOT).",
               fg=GREY, font=FONT_S, justify="left").pack(anchor="w", padx=8, pady=4)
         self.cur = None
         self.show()
@@ -2545,6 +2549,8 @@ class NpcScreen(Screen):
         for k, v in self.cv.items():
             if k in dict(self.MONEYS):
                 v.set(MONEY.fmt(int(c.get(k, 0) or 0)))
+            elif k == "paid_dead":
+                v.set("yes - owed" if c.get(k) else "no")
             else:
                 dflt = {"kind": "npc", "move": 3, "level": 1, "hp": 8, "str": 12, "dex": 12, "con": 12,
                         "int": 10, "cha": 10, "class": "fighter"}.get(k, "")
@@ -2588,6 +2594,8 @@ class NpcScreen(Screen):
                     continue
             elif k == "name":
                 val = val.upper()[:10]
+            elif k == "paid_dead":
+                val = val.startswith("yes")
             if c.get(k) != val:
                 c[k] = val
                 self.app.changed()

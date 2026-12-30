@@ -292,7 +292,7 @@ class Builder:
         g7 = bytearray(self.files["GAME7"])
         g7[self.symbols["pd_imm"] - 0xCB00 + 2] = max(1, wdays)
         self.files["GAME7"] = bytes(g7)
-        w = bytearray(32 + 96)               # wages (pence), then what they pay the party on leaving (coins)
+        w = bytearray(32 + 96 + 16)          # wages (pence), what they pay on leaving (coins), paid while dead
         for k, c in enumerate(npcs):
             if c.get("kind") == "hireling":
                 v = min(65535, int(c.get("wage_d", 0) or 0))
@@ -300,6 +300,7 @@ class Builder:
             for j, n in enumerate(M.coins(int(c.get("leave_d", 0) or 0))):
                 n = min(65535, n)
                 w[32 + 6 * k + 2 * j], w[33 + 6 * k + 2 * j] = n & 0xFF, n >> 8
+            w[128 + k] = 1 if c.get("paid_dead") else 0
         self.files["WAGES"] = prg(0xA000, bytes(w))
         self.files["GAME"] = bytes(game)
         fnt = pr.image("art/font.png").convert("RGB")

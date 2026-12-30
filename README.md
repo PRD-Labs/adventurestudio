@@ -402,7 +402,14 @@ NPCs screen). On the first step after the wages fall due, each hireling in the p
 GORM WANTS THE WAGES. - the paying screen comes up, and whoever isn't paid (X) leaves:
 LARK LEAVES THE PARTY, UNPAID. Then the days count again from 0. Set it to 0 and the game never
 asks by itself; scripts do it with `pay wages` (everyone, and the days start again) or
-`pay wages Gorm` (one). The counter `days` is the game's count of the days since pay day (one
+`pay wages Gorm` (one).
+
+**Wages while dead.** A dead hireling isn't asked on pay day. What happens to those wages is up to
+each hireling (*Wages while dead* on the NPCs screen): **no** - they aren't paid while dead;
+**yes - owed** - they were hired to travel with the party, alive or not, so each pay day they
+miss is put down as owed (up to 15), and at the first pay day after they are raised they want
+the lot: GORM WANTS THE WAGES, AND THE WAGES OWED. Paid, the slate is clean; unpaid, they go.
+Raising them from the dead is the temple's price; keeping them is theirs. The counter `days` is the game's count of the days since pay day (one
 more each midnight, to 255): `if counter days >= 5` warns that wages are near. An NPC left in a tavern can be taken on again there; a dead one is
 buried with the rest.
 

@@ -855,26 +855,15 @@ class Compiler:
             if fee:
                 body += ["if result 1", "take money %dd" % fee, "if not paid", "npc %s leaves" % name, "end", "end"]
             body += ["end"]
-        else:                                         # pay wages [NAME]: each hireling with the party
+        else:                                         # pay wages [NAME]: the engine's pay day (npc.s)
             m = re.match(r"wages(?:\s+(?:to\s+|of\s+)?(.+))?$", lr, re.I)
             if m.group(1):
-                k, c = self.npc_look(n, m.group(1))
-                who = [c]
+                k, _c = self.npc_look(n, m.group(1))
+                nm = "NPC" + chr(65 + k)
             else:
-                who = [c for c in self.names.pr.doc.get("npcs", [])[:16]
-                       if c.get("kind") == "hireling" and int(c.get("wage_d", 0) or 0)]
-            body = []
-            for c in who:
-                nm, w = c.get("name", ""), int(c.get("wage_d", 0) or 0)
-                if not w:
-                    continue
-                body += ["if npc %s is with us" % nm,
-                         'say "%s WANTS THE WAGES: %s."' % (nm.upper().replace('"', "'"), M.fmt(w).upper()),
-                         "take money %dd" % w, "if not paid",
-                         'say "%s LEAVES THE PARTY."' % nm.upper().replace('"', "'"),
-                         "npc %s leaves" % nm, "end", "end"]
-            if not m.group(1):
-                body += ["counter days = 0"]          # (the game's own pay day counts from here)
+                nm = "NPC@"                           # (all of them; the counter days from 0 again)
+            self.code += bytes([OP["tavern"], len(nm)]) + nm.encode("ascii") + bytes([5])
+            return
         self.lines[self.i:self.i] = [(n, b) for b in body]
 
     def condition(self, n, c):
