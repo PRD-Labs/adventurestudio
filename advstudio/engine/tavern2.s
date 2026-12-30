@@ -53,7 +53,7 @@ import: lda XBUF
         cmp #'C'
         bne @bad
         lda XBUF+2
-        cmp #5                  ; version 5 only (bug-hunt builds keep no old formats)
+        cmp #6                  ; version 6 only (bug-hunt builds keep no old formats)
         beq @ok
 @bad:   sec
         rts
@@ -382,12 +382,13 @@ rollup: jsr cleartext
         sta tv_t
         sta tv_t+1
         sta tv_t+2
-        lda S_TVPOOL
         sta tv_t+3
+        lda S_TVPOOL
+        sta tvpool
 @roll:  lda S_TVM
         cmp #2
         beq @show
-        ldx #2
+        ldx #3                  ; STR DEX CON CHA
 @st:    stx tv_i
         lda S_TVM
         bne @four
@@ -450,7 +451,7 @@ rollup: jsr cleartext
         jsr tvnum
         ldx tv_i
         inx
-        cpx #3
+        cpx #4
         bne @sh
         lda S_TVM
         cmp #2
@@ -458,7 +459,7 @@ rollup: jsr cleartext
         lda #<txt_left
         ldx #>txt_left
         jsr tvputs
-        lda tv_t+3
+        lda tvpool
         jsr tvnum
         lda #<txt_pbkeys
         ldx #>txt_pbkeys
@@ -478,7 +479,7 @@ rollup: jsr cleartext
         bne @k
         jmp @roll
 @r:     rts
-@pb:    ldx #2                  ; point-buy: S D C add a point, shifted take one back
+@pb:    ldx #3                  ; point-buy: S D C H add a point, shifted take one back
 @pf:    pha
         and #$7f
         cmp pbkey,x
@@ -489,19 +490,19 @@ rollup: jsr cleartext
         bmi @k
 @pk:    pla
         bmi @minus
-        lda tv_t+3
+        lda tvpool
         beq @k
         lda tv_t,x
         cmp #18
         bcs @k
         inc tv_t,x
-        dec tv_t+3
+        dec tvpool
         jmp @show
 @minus: lda tv_t,x
         cmp #4
         bcc @k
         dec tv_t,x
-        inc tv_t+3
+        inc tvpool
         jmp @show
 @keep:  ldx S_NPC               ; into the party
         jsr partyclear
@@ -539,6 +540,9 @@ rollup: jsr cleartext
         sta (p5),y
         iny
         sta (p5),y
+        ldx S_NPC               ; charisma: kept beside the record
+        lda tv_t+3
+        sta S_CHA,x
         ldy #C_STR
         ldx #0
 @ss:    lda tv_t,x
@@ -752,15 +756,17 @@ tvnum:  jsr setnum8
 
 hdie:   .byte 10, 8, 4, 6
 clslet: .scr "FPMT"
-pbkey:  .byte 'S', 'D', 'C'
-stlab:  .word txt_str, txt_dex, txt_con
+pbkey:  .byte 'S', 'D', 'C', 'H'
+stlab:  .word txt_str, txt_dex, txt_con, txt_cha
 txt_str:.scr "STR "
         .byte $ff
-txt_dex:.scr "  DEX "
+txt_dex:.scr " DEX "
         .byte $ff
-txt_con:.scr "  CON "
+txt_con:.scr " CON "
         .byte $ff
-txt_left: .scr "  POINTS "
+txt_cha:.scr " CHA "
+        .byte $ff
+txt_left: .scr " POINTS "
         .byte $ff
 txt_name: .scr "NAME? "
         .byte $ff
@@ -768,7 +774,7 @@ txt_class: .scr "1 FIGHTER 2 PRIEST 3 MAGE 4 THIEF"
         .byte $ff
 txt_rkeys: .scr "R:ROLL AGAIN RETURN:KEEP X:NO"
         .byte $ff
-txt_pbkeys: .scr "S D C:+ SHIFT:- RETURN:KEEP X:NO"
+txt_pbkeys: .scr "S D C H:+ SHIFT:- RETURN:KEEP X:NO"
         .byte $ff
 txt_tvkeys: .scr "R:ROLL UP J:JOIN L:LEAVE X:EXIT"
         .byte $ff

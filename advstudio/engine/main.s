@@ -835,6 +835,12 @@ viewshow:
         ldy #C_CON
         jsr @num8
         jsr putsi
+        .word txt_cha
+        ldx vsel
+        lda S_CHA,x
+        jsr setnum8
+        jsr putnum
+        jsr putsi
         .word txt_xp
         jsr putxp               ; (GAME7: 3 bytes)
         ; weapon, armour, shield

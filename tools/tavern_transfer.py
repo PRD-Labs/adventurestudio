@@ -38,7 +38,7 @@ def screen_to_text(b):
 
 def read(path):
     d = open(path, "rb").read()
-    if len(d) < 30 or d[2:4] != b"AC" or d[4] not in (2, 3, 4, 5):
+    if len(d) < 30 or d[2:4] != b"AC" or d[4] not in (2, 3, 4, 5, 6):
         return None
     c = d[10:42]
     return {"file": os.path.basename(path), "transfer": bool(d[5] & 1), "adventure": d[6:10].hex(),

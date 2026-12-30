@@ -529,7 +529,7 @@ class SettingsScreen(Screen):
     title = "Adventure settings & party"
     PCF = [("name", "Name", 12), ("class", "Class", None), ("level", "Level", 4), ("hp", "Hit points", 4),
            ("str", "Strength", 4), ("dex", "Dexterity", 4), ("con", "Constitution", 4),
-           ("weapon", "Weapon", None), ("armour", "Armour", None), ("shield", "Shield", None),
+           ("cha", "Charisma", 4), ("weapon", "Weapon", None), ("armour", "Armour", None), ("shield", "Shield", None),
            ("icon", "Combat icon", None), ("move", "Moves", 4), ("spellbook", "Spellbook", None)]
 
     def __init__(self, parent, app):
@@ -736,7 +736,7 @@ class SettingsScreen(Screen):
         c = self.pr.doc["party"][self.cur]
         for k, v in self.cv.items():
             val = v.get().strip()
-            if k in ("level", "hp", "str", "dex", "con", "move"):
+            if k in ("level", "hp", "str", "dex", "con", "cha", "move"):
                 try:
                     val = int(val or 0)
                 except ValueError:
@@ -827,7 +827,7 @@ class SettingsScreen(Screen):
             return
         self.commit_char()
         self.pr.doc["party"].append({"name": "HERO", "class": "fighter", "level": 1, "hp": 8, "str": 12, "dex": 12,
-                                     "con": 12, "weapon": "", "armour": "", "shield": "", "icon": "fighter", "move": 3})
+                                     "con": 12, "cha": 10, "weapon": "", "armour": "", "shield": "", "icon": "fighter", "move": 3})
         self.app.changed()
         self.fill()
 

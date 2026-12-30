@@ -486,7 +486,7 @@ A script line `tavern The Green Dragon` (*Insert -> Tavern*) opens a tavern:
 
 * **R - roll up** a new character: a name, a class, then the stats - as the adventure says
   (*Adventure settings*: *4d6 drop the lowest* or *3d6 in order*, re-rolled as often as the
-  player likes, or *point-buy*: everything from 8 with a pool of points, S D C to add, shifted to
+  player likes, or *point-buy*: everything from 8 with a pool of points, S D C H to add, shifted to
   take back). Hit points by class (fighter d10, priest d8, mage d4, thief d6, more with high
   constitution), level 1, and only the money the adventure gives a recruit (£1 to start with) -
   they buy their own gear (a mage will want a spellbook).
@@ -756,9 +756,10 @@ Scripts can test the characters' abilities:
 check strength 22               the party's strongest tries
 check dexterity 20 each         everyone standing tries
 check constitution 21 one       the player picks who tries (WHO TRIES (1-6)?)
+check charisma 25               the party's smoothest talker tries
 ```
 
-Each try is **d20 + the ability** (STR, DEX or CON) against the number: a 20 always passes,
+Each try is **d20 + the ability** (STR, DEX, CON or CHA) against the number: a 20 always passes,
 a 1 always fails. Strength 17 against 22 passes 4 times in 5; against 30, 2 times in 5.
 Afterwards:
 
@@ -770,6 +771,29 @@ Afterwards:
 
 **Insert** in the event editor has three ready-made checks (a stuck door, a dart trap, a river
 crossing).
+
+**Charisma** is for talking: charming a guard, bluffing past a toll, haggling, lying to a
+magistrate. The best talker speaks for the party, or `one` lets the player pick (send the thief
+to talk to the fence, the priest to the abbot):
+
+```
+say "A GUARD BARS THE GATE. 'NOBODY IN AFTER DARK.'"
+choose "Talk your way in" "Bribe him" "Leave"
+if choice 1
+    check charisma 25
+    if passed
+        say "{who} SPINS A TALE. THE GUARD WAVES YOU THROUGH."
+    else
+        say "'NICE TRY.'  {who} GETS A SHOVE BACK DOWN THE ROAD."
+        reputation down 1
+        block
+    end
+end
+```
+
+Every character has charisma (3-18): rolled with the others when a character is rolled up, set
+for the ready-made party in *Adventure settings* (Charisma), shown on the character sheet (CHA),
+and carried with the character into taverns, graves and other adventures.
 
 ### What a character wears
 

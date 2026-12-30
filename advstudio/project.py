@@ -392,13 +392,13 @@ def create(root, title="MY ADVENTURE", sample=True):
            "start": {"map": "", "x": 1, "y": 1, "facing": "N"}, "money_d": 600,
            "blocked_tiles": [i for i, (_n, b) in enumerate(assets.TILES) if b],
            "party": [
-               {"name": "BRUNO", "class": "fighter", "level": 1, "hp": 10, "str": 17, "dex": 12, "con": 15,
+               {"name": "BRUNO", "class": "fighter", "level": 1, "hp": 10, "str": 17, "dex": 12, "con": 15, "cha": 11,
                 "weapon": "Long Sword", "armour": "Chain Mail", "shield": "Shield", "icon": "fighter"},
-               {"name": "SELWYN", "class": "priest", "level": 1, "hp": 8, "str": 13, "dex": 10, "con": 14,
+               {"name": "SELWYN", "class": "priest", "level": 1, "hp": 8, "str": 13, "dex": 10, "con": 14, "cha": 14,
                 "weapon": "Mace", "armour": "Leather", "shield": "", "icon": "priest"},
-               {"name": "ILYRA", "class": "mage", "level": 1, "hp": 5, "str": 9, "dex": 15, "con": 11,
+               {"name": "ILYRA", "class": "mage", "level": 1, "hp": 5, "str": 9, "dex": 15, "con": 11, "cha": 10,
                 "weapon": "Staff", "armour": "", "shield": "", "icon": "mage"},
-               {"name": "DUNCAN", "class": "thief", "level": 1, "hp": 6, "str": 12, "dex": 17, "con": 12,
+               {"name": "DUNCAN", "class": "thief", "level": 1, "hp": 6, "str": 12, "dex": 17, "con": 12, "cha": 15,
                 "weapon": "Short Sword", "armour": "Leather", "shield": "", "icon": "thief"}],
            "pack": ["Trail Rations"] * 4}
     monsters = [

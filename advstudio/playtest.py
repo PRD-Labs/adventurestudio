@@ -17,6 +17,7 @@ STATE = 0x6000
 S_MAP, S_X, S_Y, S_FACE, S_NPC, S_LASTX, S_LASTY = 1, 2, 3, 4, 7, 9, 10
 S_FLAGS, S_VARS, S_CHARS, S_PURSE, S_NOTES = 16, 48, 128, 512, 716
 S_HUNGER, S_FED, S_MIN, S_HOUR, S_DAY = 801, 816, 870, 871, 872
+S_CHA = 112                              # charisma (6)
 S_AFFL, REP = 710, 60                    # afflictions (6); the reputation's counter
 CLASSES = ["FIGHTER", "PRIEST", "MAGE", "THIEF"]
 FACES = "NESW"
@@ -151,7 +152,7 @@ class Tester:
             nt = self.ram(S_NOTES + 6 * i, 6)
             out.append({"name": sc_text(c[0:10]), "class": CLASSES[c[10]] if c[10] < 4 else "#%d" % c[10],
                         "hp": c[12], "hpmax": c[13], "status": STATUS[c[14]] if c[14] < 3 else "?",
-                        "str": c[15], "dex": c[16], "con": c[17], "coins": p,
+                        "str": c[15], "dex": c[16], "con": c[17], "cha": self.ram(S_CHA + i), "coins": p,
                         "notes": (nt[0] + nt[2] + nt[4], nt[1] + nt[3] + nt[5]),
                         "hunger": self.ram(S_HUNGER + i), "meals": self.meals(i),
                         "fed": self.ram(S_FED + i),

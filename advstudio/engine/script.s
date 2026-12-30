@@ -1063,8 +1063,7 @@ op_check:
         bpl @bn
         stx ck_who
         bmi @bn
-@cmp:   ldy ck_at
-        lda (p5),y
+@cmp:   jsr ckstat
         cmp t10
         bcc @bn
         beq @bn
@@ -1091,9 +1090,10 @@ ckroll: jsr charptr
         beq @y
         cmp #0
         beq @n
-        ldy ck_at
+        sta t12
+        jsr ckstat
         sec
-        adc (p5),y
+        adc t12
         cmp ck_n
         bcs @y
 @n:     lda bits,x
@@ -1103,6 +1103,14 @@ ckroll: jsr charptr
         clc
         rts
 @y:     sec
+        rts
+
+; character X's attribute ck_at (p5 = their record): 0 charisma (S_CHA), else the record's byte
+ckstat: ldy ck_at
+        bne @r
+        lda S_CHA,x
+        rts
+@r:     lda (p5),y
         rts
 
 ; say, with the name of who tried the last check where the text has $fc

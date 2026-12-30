@@ -20,6 +20,7 @@ tv_ch   = $b124
 tv_ptr  = $b125                 ; 2
 tv_t    = $b129                 ; 4
 tv_slot = $b12d
+tvpool  = $b12e                 ; (roll-up: point-buy points left)
 nbuf    = $b130                 ; 10: a new character's name
 tvzp    = $fb                   ; 2 (zero page; free): the file
 tv_cnt  = $fd                   ; 2: where a count goes
@@ -35,7 +36,8 @@ XF_PACK = 52
 XF_MEMO = 73
 XF_BOOKO= 91
 XF_UID  = 97                    ; 2: the character's random bytes
-XF_KINDS= 100
+XF_CHA  = 100                   ; charisma
+XF_KINDS= 101
 
 tavern:
         jsr scan
@@ -242,12 +244,12 @@ scan:   lda #0
 
 ; ---- the party's arrays: what a character has, wherever it is kept ----------------
 ; arr_tab: base, size of each
-arr_n   = 14
+arr_n   = 15
 arr_lo: .byte <S_CHARS, <S_PURSE, <S_NOTES, <S_PACK, <S_USES, <S_LOAD, <S_FED, <S_MEM, <S_RDY, <S_BOOK, <S_HUNGER
-        .byte <S_UIDLO, <S_UIDHI, <S_AFFL
+        .byte <S_UIDLO, <S_UIDHI, <S_AFFL, <S_CHA
 arr_hi: .byte >S_CHARS, >S_PURSE, >S_NOTES, >S_PACK, >S_USES, >S_LOAD, >S_FED, >S_MEM, >S_RDY, >S_BOOK, >S_HUNGER
-        .byte >S_UIDLO, >S_UIDHI, >S_AFFL
-arr_sz: .byte 32, 6, 6, 8, 8, 4, 1, 16, 2, 5, 1, 1, 1, 1
+        .byte >S_UIDLO, >S_UIDHI, >S_AFFL, >S_CHA
+arr_sz: .byte 32, 6, 6, 8, 8, 4, 1, 16, 2, 5, 1, 1, 1, 1, 1
 
 ; p2 = array tv_j's entry for character X
 arrp:   lda tv_j
@@ -373,7 +375,7 @@ export: stx tv_ch
         jsr xput
         lda #'C'
         jsr xput
-        lda #5
+        lda #6                  ; (version 6: charisma)
         jsr xput
         lda TVTYPE              ; the transfer marker (bit 0), not shown to the player
         beq @fl
