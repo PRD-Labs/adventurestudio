@@ -466,7 +466,18 @@ class Builder:
             self.monster_record(m)
 
     def build_items(self):
-        out = bytearray(24)                      # item 0 = nothing
+        out = bytearray(24)                      # item 0 = nothing; its record: the pawnbroker's shelf
+        names = [x["name"].lower() for x in self.pr.items[:63]]
+        pawns = [s for s in self.pr.doc.get("shops", []) if s.get("kind") == "pawnbroker"]
+        if len(pawns) > 1:
+            self.problem("shops", "%d pawnbrokers: an adventure has one (they would share a shelf)" % len(pawns))
+        if pawns:
+            shelf = [w.get("item", "").lower() for w in pawns[0].get("items", [])]
+            if len(shelf) > 16:
+                self.problem("shop %s" % pawns[0]["name"], "his shelf holds 16 things: %d to start with" % len(shelf))
+            for k, nm in enumerate(shelf[:16]):
+                if nm in names:
+                    out[k] = names.index(nm) + 1
         for it in self.pr.items[:63]:
             r = bytearray(24)
             r[0:12] = screen_codes(it["name"].ljust(12)[:12])

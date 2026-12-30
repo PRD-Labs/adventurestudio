@@ -73,6 +73,16 @@ def shop_script(shop, items, number=0):
     if shop.get("greeting"):
         emit('say "%s"' % _q(shop["greeting"]))
         emit("pause")
+    if shop.get("kind") == "pawnbroker":              # (his shelf, from the studio, is item 0's record)
+        emit("till %d" % number)
+        emit("pawnbroker %d %d" % (max(1, pct), max(1, min(255, int(shop.get("markup", 100) or 100)))))
+        emit("clear")
+        if shop.get("farewell"):
+            emit('say "%s"' % _q(shop["farewell"]))
+        if shop.get("picture"):
+            emit("pause")
+            emit("picture off")
+        return "\n".join(out)
     # what is shown and chosen, page by page
     buy_pages = _pages(wares, PER_PAGE - (1 if buys else 0))
     # what the shopkeeper says after a sale (one copy, called from every ware)

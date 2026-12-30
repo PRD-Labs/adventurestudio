@@ -201,6 +201,16 @@ shop with one line:
 
     shop Brom's Smithy
 
+**The pawnbroker.** Set a shop's *Kind* to *pawnbroker* and it becomes one: he buys anything
+the party carries, at *Pays (% of price)* of its worth, and sells what he has bought at
+*Pawnbroker sells at* % of its worth, from a shelf of 16 places ("FOR SALE": a letter buys one,
+SPACE the shelf's other half, S his offer for what's in the packs, X leaves). *What it sells* is
+his shelf when the adventure starts. When the shelf is full the oldest thing on it goes. The
+shelf is saved with every saved game - load a game and his shelf is as it was then - so nothing
+can be sold, reloaded and sold again. His till, notes and *Dishonest %* work as any shop's: a
+shady pawnbroker pays in forged notes now and then. One pawnbroker an adventure (the script line
+is `pawnbroker 40 120`).
+
 In the game the wares are listed in the text window, numbered, a page at a time: the number keys
 put a ware in the **basket** (up to 8 things, as long as the party has room to carry them), M
 turns the page, S sells (if the shop buys: a screen of what the party carries that the shop

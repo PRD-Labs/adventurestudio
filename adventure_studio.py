@@ -2785,6 +2785,9 @@ class ShopScreen(RecordScreen):
             "TOO IF IT TAKES THEM.  A DISHONEST SHOP SLIPS FORGED NOTES INTO THE CHANGE (THAT % OF THEM).\n"
             "SPOTS FORGED NOTES: THE CHANCE IT REFUSES EACH FORGED NOTE IT IS HANDED; THE REST PASS.\n"
             "THE TILL: THE SHOP GIVES CHANGE AND PAYS FOR WHAT IT BUYS ONLY FROM ITS CASH.\n"
+            "A PAWNBROKER BUYS ANYTHING THE PARTY CARRIES (PAYS % OF ITS WORTH) AND SELLS WHAT HE HAS BOUGHT\n"
+            "(AT 'SELLS AT' % OF ITS WORTH) FROM A SHELF OF 16 - 'WHAT IT SELLS' IS HIS SHELF AT THE START.\n"
+            "THE SHELF IS SAVED WITH EACH SAVED GAME, SO NOTHING CAN BE SOLD TWICE.  ONE PAWNBROKER AN ADVENTURE.\n"
             "WHAT IT TAKES GOES IN THE TILL; AS THE PARTY WALKS, THE TILL SLOWLY FILLS BACK UP TO\n"
             "THE CASH BELOW.  AT MOST 16 SHOPS.\n"
             "CASH IN THE TILL: POUNDS ALONE (£2) ARE SPLIT THE USUAL WAY - HALF IN SOVEREIGNS, MOST OF THE REST IN\n"
@@ -2793,15 +2796,17 @@ class ShopScreen(RecordScreen):
             "(ON TOP OF THE CASH; 0 x £1 FOR NONE).  NOTES AREN'T TOPPED UP AS THE TILL REFILLS.")
     DEFAULT = {"title": "", "greeting": "Welcome! What will it be?", "farewell": "Come again!",
                "picture": "", "items": [], "buys": True, "sell_percent": 50, "cash_d": 480, "notes": True,
-               "dishonest": 0, "spot": 100}
-    FIELDS = [("name", "Name", "text", 22), ("title", "Sign over the door", "text", 30),
+               "dishonest": 0, "spot": 100, "kind": "shop", "markup": 100}
+    FIELDS = [("name", "Name", "text", 22), ("kind", "Kind", "choice", ["shop", "pawnbroker"]),
+              ("title", "Sign over the door", "text", 30),
               ("greeting", "Greeting", "text", 40), ("farewell", "Farewell", "text", 40),
               ("picture", "Picture", "choice", None), ("buys", "Buys things back", "choice", ["yes", "no"]),
               ("sell_percent", "Pays (% of price)", "int", 4), ("cash_d", "Cash in the till", "till", 14),
               ("notes", "Takes bank notes", "choice", ["yes", "no"]),
               ("till_notes", "Notes in the till (2 x £5, 4 x £1)", "tnotes", 16),
               ("spot", "Spots forged notes %", "int", 4),
-              ("dishonest", "Dishonest % (forged notes in change)", "int", 4)]
+              ("dishonest", "Dishonest % (forged notes in change)", "int", 4),
+              ("markup", "Pawnbroker sells at (% of worth)", "int", 4)]
 
     def __init__(self, parent, app):
         self.FIELDS = [(k, t, kind, (lambda: ["(none)"] + app.project.list_art("pictures")) if k == "picture" else e)
@@ -2844,6 +2849,8 @@ class ShopScreen(RecordScreen):
             self.v["dishonest"].set(str(rec.get("dishonest", 0)))
             self.v["spot"].set(str(rec.get("spot", 100)))
             self.v["picture"].set(rec.get("picture") or "(none)")
+            self.v["kind"].set(rec.get("kind", "shop"))
+            self.v["markup"].set(str(rec.get("markup", 100)))
         self.show_wares()
 
     def commit(self):
@@ -2855,6 +2862,11 @@ class ShopScreen(RecordScreen):
         rec["buys"] = rec.get("buys") not in ("no", False)
         rec["notes"] = rec.get("notes") not in ("no", False)
         rec["dishonest"] = max(0, min(100, int(rec.get("dishonest", 0) or 0)))
+        rec["kind"] = "pawnbroker" if rec.get("kind") == "pawnbroker" else "shop"
+        try:
+            rec["markup"] = max(1, min(255, int(rec.get("markup", 100))))
+        except ValueError:
+            rec["markup"] = 100
         try:
             rec["spot"] = max(0, min(100, int(rec.get("spot", 100))))
         except ValueError:
