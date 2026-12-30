@@ -459,7 +459,8 @@ that this adventure hasn't got is added to it, matched by name: new items (63 in
 (40) and new kinds of magic (4), kept in the saved game from then on (SAVE1I and SAVE1S are saved
 with SAVE1). A spell brought in this way works as it did but has no words or script of its own.
 
-On an EasyFlash the tavern's characters are kept on the disk drive, like saved games.
+On an EasyFlash the tavern's characters are kept on the drive picked at start-up, like saved
+games.
 
 ### The graveyard plane
 
@@ -919,9 +920,11 @@ works the same from disk, CMD HD, REU and EasyFlash.
 ### EasyFlash cartridge
 
 *Compile EasyFlash cartridge* writes **NAME.crt**: the same game in the cartridge's 1 MB of
-flash (write it with EasyProg). It starts at power-on. Saved games go to the disk drive, device
-8 (the files SAVE1 and SAVE2): the cartridge looks for every file in flash first and asks the drive only for
-what it hasn't got.
+flash (write it with EasyProg). It starts at power-on by asking which drive the saved games go
+to - 8 unless the player picks another (+ and - change it, 8-30; RETURN plays, after checking a
+drive answers to that number). Saves, the tavern's characters and the graveyard go there: the
+cartridge looks for every file in flash first and asks that drive only for what it hasn't got.
+(The disk, CMD HD and REU versions save to the drive the game was started from.)
 
 Room: bank 0 holds the start-up code, the directory and the loader; the game's files fill banks
 1-63 - **1008 KB, 319 files**. Every compile says how much of that the game takes ("EasyFlash:

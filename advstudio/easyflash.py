@@ -58,6 +58,8 @@ def make_crt(files, title, symbols):
             fl[k - 0x8000] = v                     # bank 0 ROML
         elif 0xDF00 <= k < 0xE000:
             fl[LOADER_AT + k - 0xDF00] = v         # the loader, stored in ROML
+        elif 0xA000 <= k < 0xBF00:
+            fl[0x2000 + k - 0xA000] = v            # bank 0 ROMH at $A000 in 16K mode (the drive question)
         elif 0xE000 <= k <= 0xFFFF:
             fl[0x2000 + k - 0xE000] = v            # bank 0 ROMH (Ultimax at $E000)
     order = ["GAME"] + sorted(k for k in files if k != "GAME")

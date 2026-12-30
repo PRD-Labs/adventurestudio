@@ -49,6 +49,11 @@ coldstart:
         sta $df00,x
         inx
         bne @c
+        lda #$07                ; 16K mode: bank 0's ROMH at $A000 holds the drive question
+        sta EFCTRL
+        jsr askdev              ; -> $BA: the drive for saved games
+        lda #$06
+        sta EFCTRL
         jmp efboot
 @b1:    jmp ($e395)
 @b2:    jmp ($e398)
@@ -160,8 +165,6 @@ off:    lda #$04                ; the cartridge out of the way again
 
 ; first thing: GAME to $0801, the engine's loader pointed here, and go
 efboot:
-        lda #8                  ; saved games: the drive
-        sta $ba
         ldx #3
 @n:     lda gname,x
         sta FNAME,x
@@ -182,6 +185,113 @@ gname:  .text "GAME"
 sv01:   .byte 0
 bank:   .byte 0
 efend:
+
+; ---- bank 0 ROMH, seen at $A000 in 16K mode: which drive the saved games go to -------
+; (the game itself is on the cartridge; saves, the graveyard and the bank of fallen parties
+; are written to a drive: 8 unless the player picks another, 8-30)
+CHROUT  = $ffd2
+GETIN   = $ffe4
+LISTEN  = $ffb1
+SECOND  = $ff93
+UNLSN   = $ffae
+        * = $a000
+askdev: lda #0
+        sta $d020
+        sta $d021
+        lda #8
+        sta $ba
+@show:  ldx #0
+@t:     lda dvtext,x            ; (clear screen, white, the question)
+        beq @num
+        jsr CHROUT
+        inx
+        bne @t
+@num:   lda $ba                 ; the number, two digits
+        ldx #$2f
+        sec
+@ten:   inx
+        sbc #10
+        bcs @ten
+        adc #$3a
+        pha
+        txa
+        cmp #$30
+        bne @two
+        lda #32
+@two:   jsr CHROUT
+        pla
+        jsr CHROUT
+        ldx #0
+@h:     lda dvhelp,x
+        beq @key
+        jsr CHROUT
+        inx
+        bne @h
+@key:   jsr GETIN
+        beq @key
+        cmp #13
+        beq @try
+        cmp #32
+        beq @try
+        cmp #43                 ; + / cursor right / cursor down: up one
+        beq @up
+        cmp #$1d
+        beq @up
+        cmp #$11
+        beq @up
+        cmp #45                 ; - / cursor left / cursor up: down one
+        beq @dn
+        cmp #$9d
+        beq @dn
+        cmp #$91
+        beq @dn
+        bne @key
+@up:    ldx $ba
+        inx
+        cpx #31
+        bcc @set
+        ldx #8
+        bcs @set
+@dn:    ldx $ba
+        dex
+        cpx #8
+        bcs @set
+        ldx #30
+@set:   stx $ba
+        jmp @show
+@try:   lda #0                  ; is there a drive with that number?
+        sta $90
+        lda $ba
+        jsr LISTEN
+        lda #$6f
+        jsr SECOND
+        jsr UNLSN
+        lda $90
+        bpl @ok
+        ldx #0
+@no:    lda dvnone,x
+        beq @wait
+        jsr CHROUT
+        inx
+        bne @no
+@wait:  jsr GETIN
+        beq @wait
+        jmp @show
+@ok:    lda #147
+        jmp CHROUT
+dvtext: .byte 147, 5, 13, 13
+        .text "  SAVED GAMES GO TO DRIVE "
+        .byte 0
+dvhelp: .byte 13, 13
+        .text "  + OR - TO CHANGE IT, RETURN TO PLAY"
+        .byte 0
+dvnone: .byte 13, 13
+        .text "  NO DRIVE ANSWERS TO THAT NUMBER."
+        .byte 13
+        .text "  PRESS A KEY."
+        .byte 0
+askend:
+        .assert askend <= $bf00, "the drive question is too big"
 
 ; ---- bank 0 ROMH: seen at $E000 at power-on (Ultimax) ------------------------------
         * = $ff00

@@ -4465,8 +4465,9 @@ HELP_CMD = """HOW TO PLAY IT
             ARC/X NAME   - it makes the game's own directory.  Change into it (CD:NAME), then
             LOAD"GAME",<device>  and  RUN.  The game loads everything else from the same place.
             (Or copy the files from the zip into a directory yourself.)
-  EASYFLASH: write the .crt to the cartridge (EasyProg) and switch on.  Games are saved to the
-            disk drive (device 8).  The compile log says how much of the 1 MB the game takes.
+  EASYFLASH: write the .crt to the cartridge (EasyProg) and switch on.  It asks which drive
+            saved games go to (8 unless you pick another).  The compile log says how much of
+            the 1 MB the game takes.
   1581:     write the .d81 to a disk;  LOAD"GAME",8  RUN.
   WITH AN REU (disk, CMD HD, SD2IEC, VICE - not the cartridge): LOAD"REU",<device> and RUN
             instead.  The same game, keeping a copy of every file it loads in the REU (1700, 1764,

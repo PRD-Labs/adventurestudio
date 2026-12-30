@@ -42,6 +42,7 @@ class Tester:
         if cart:
             self.emu.attach_easyflash(cart["flash"])
             self.emu.boot_easyflash(cart["coldstart"])
+            self.emu.keyq.append(13)           # (its drive question: drive 8, the test drive)
         elif reu:                              # the REU start (file REU), with a 128K REU
             self.emu.attach_reu(128 * 1024)
             self.emu.boot("REU")
