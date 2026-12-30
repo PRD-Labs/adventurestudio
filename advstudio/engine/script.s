@@ -1105,12 +1105,18 @@ ckroll: jsr charptr
 @y:     sec
         rts
 
-; character X's attribute ck_at (p5 = their record): 0 charisma (S_CHA), else the record's byte
+; character X's attribute ck_at (p5 = their record): 0 charisma, 1 intelligence (beside the
+; record), else the record's byte
 ckstat: ldy ck_at
-        bne @r
-        lda S_CHA,x
+        beq @cha
+        dey
+        beq @int
+        ldy ck_at
+        lda (p5),y
         rts
-@r:     lda (p5),y
+@cha:   lda S_CHA,x
+        rts
+@int:   lda S_INT,x
         rts
 
 ; say, with the name of who tried the last check where the text has $fc

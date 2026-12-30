@@ -59,6 +59,7 @@ S_LASTY = STATE+10
 S_FLAGS = STATE+16      ; 32 bytes = 256 flags
 S_VARS  = STATE+48      ; 64 counters (0 = last menu choice)
 S_CHA   = STATE+112     ; 6: each character's charisma (not in the 32-byte record: it is full)
+S_INT   = STATE+118     ; 6: each character's intelligence (beside charisma)
 S_CHARS = STATE+128     ; 6 x 32
 S_TITLE = STATE+448     ; 40 screen codes
 S_TPIC  = STATE+488     ; title picture (255 none)

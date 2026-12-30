@@ -818,7 +818,10 @@ viewshow:
         ldy #C_AC
         lda (p5),y
         jsr putsigned
-        ; line 3: STR DEX CON XP
+        jsr putsi
+        .word txt_xp
+        jsr putxp               ; (GAME7: 3 bytes)
+        ; line 3: STR DEX CON INT CHA
         ldx #TXT_L
         ldy #TXT_TOP+2
         jsr at
@@ -835,14 +838,17 @@ viewshow:
         ldy #C_CON
         jsr @num8
         jsr putsi
+        .word txt_int
+        ldx vsel
+        lda S_INT,x
+        jsr setnum8
+        jsr putnum
+        jsr putsi
         .word txt_cha
         ldx vsel
         lda S_CHA,x
         jsr setnum8
         jsr putnum
-        jsr putsi
-        .word txt_xp
-        jsr putxp               ; (GAME7: 3 bytes)
         ; weapon, armour, shield
         lda #TXT_TOP+4
         sta t11

@@ -65,7 +65,7 @@ Statements
     fight 3 Orc, 1 Ogre Chief           tactical combat; then  if won / if fled
     damage party 2d6   /   damage someone 1d4+1
     heal party   /   heal party 10
-    check strength 20 [best|each|one]   a skill check: d20 + STR (DEX, CON, CHA) against 20 - by the
+    check strength 20 [best|each|one]   a skill check: d20 + STR (DEX, CON, INT, CHA) against 20 - by the
                                         party's best at it, by everyone, or by one the player
                                         picks; a 20 always passes, a 1 always fails.  Then
                                         if passed / if failed;  result N (how many failed);
@@ -137,7 +137,7 @@ OP = {"end": 0, "say": 1, "pause": 2, "clear": 3, "pic": 4, "menu": 5, "jmp": 6,
       "move": 55, "light": 56, "ask": 57, "answer": 58,
       "rumour": 59, "basket": 60, "sellmode": 61}
 ATTRS = {"strength": 15, "str": 15, "dexterity": 16, "dex": 16, "constitution": 17, "con": 17,
-         "charisma": 0, "cha": 0}                       # (0: the engine reads charisma from S_CHA)
+         "charisma": 0, "cha": 0, "intelligence": 1, "int": 1}   # (0, 1: beside the record - S_CHA, S_INT)
 CHECK_WHO = {"": 0, "best": 0, "each": 1, "everyone": 1, "all": 1, "one": 2, "pick": 2, "chosen": 2}
 CMP = {"=": 0, "==": 0, "is": 0, "!=": 1, "<>": 1, "<": 2, ">": 3, "<=": 4, ">=": 5}
 REP_COUNTER = 60                                # the party's reputation (counter 60: 1-10, 0 none)
@@ -588,7 +588,7 @@ class Compiler:
             m = re.match(r"(\w+)\s+(\d+)\s*(\w*)$", r, re.I)
             if not m or m.group(1).lower() not in ATTRS or m.group(3).lower() not in CHECK_WHO:
                 raise ScriptError(n, "write: check strength 20  /  check dexterity 18 each  /  check charisma 15 one"
-                                     "  (strength, dexterity, constitution or charisma)")
+                                     "  (strength, dexterity, constitution, intelligence or charisma)")
             self.emit("check", ATTRS[m.group(1).lower()], self.num(m.group(2), n, 1, 60), CHECK_WHO[m.group(3).lower()])
         elif kw == "graveyard":                       # graveyard [with ITEM]: the shovel
             m = re.match(r"(?:with\s+(.+))?$", r, re.I)

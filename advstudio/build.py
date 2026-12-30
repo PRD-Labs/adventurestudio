@@ -789,6 +789,7 @@ class Builder:
             r[10], r[11], r[12], r[13], r[14] = cls, lvl, hp, hp, 0
             r[15], r[16], r[17] = int(c.get("str", 12)), int(c.get("dex", 12)), int(c.get("con", 12))
             st[112 + i] = max(3, min(18, int(c.get("cha", 10))))        # charisma (S_CHA)
+            st[118 + i] = max(3, min(18, int(c.get("int", 10))))        # intelligence (S_INT)
             r[18] = max(1, 21 - lvl if cls == 0 else 20 - (lvl - 1) // 2)
             r[19] = 10
             for k, key in enumerate(("weapon", "armour", "shield")):

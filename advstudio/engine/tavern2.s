@@ -53,7 +53,7 @@ import: lda XBUF
         cmp #'C'
         bne @bad
         lda XBUF+2
-        cmp #6                  ; version 6 only (bug-hunt builds keep no old formats)
+        cmp #7                  ; version 7 only (bug-hunt builds keep no old formats)
         beq @ok
 @bad:   sec
         rts
@@ -383,12 +383,13 @@ rollup: jsr cleartext
         sta tv_t+1
         sta tv_t+2
         sta tv_t+3
+        sta tv_t+4
         lda S_TVPOOL
         sta tvpool
 @roll:  lda S_TVM
         cmp #2
         beq @show
-        ldx #3                  ; STR DEX CON CHA
+        ldx #4                  ; STR DEX CON INT CHA
 @st:    stx tv_i
         lda S_TVM
         bne @four
@@ -451,11 +452,14 @@ rollup: jsr cleartext
         jsr tvnum
         ldx tv_i
         inx
-        cpx #4
+        cpx #5
         bne @sh
         lda S_TVM
         cmp #2
         bne @rk
+        ldx #TXT_L              ; (the points on the next line: five abilities fill this one)
+        ldy #TXT_TOP+3
+        jsr at
         lda #<txt_left
         ldx #>txt_left
         jsr tvputs
@@ -479,7 +483,7 @@ rollup: jsr cleartext
         bne @k
         jmp @roll
 @r:     rts
-@pb:    ldx #3                  ; point-buy: S D C H add a point, shifted take one back
+@pb:    ldx #4                  ; point-buy: S D C I H add a point, shifted take one back
 @pf:    pha
         and #$7f
         cmp pbkey,x
@@ -540,8 +544,10 @@ rollup: jsr cleartext
         sta (p5),y
         iny
         sta (p5),y
-        ldx S_NPC               ; charisma: kept beside the record
+        ldx S_NPC               ; intelligence and charisma: kept beside the record
         lda tv_t+3
+        sta S_INT,x
+        lda tv_t+4
         sta S_CHA,x
         ldy #C_STR
         ldx #0
@@ -756,17 +762,19 @@ tvnum:  jsr setnum8
 
 hdie:   .byte 10, 8, 4, 6
 clslet: .scr "FPMT"
-pbkey:  .byte 'S', 'D', 'C', 'H'
-stlab:  .word txt_str, txt_dex, txt_con, txt_cha
+pbkey:  .byte 'S', 'D', 'C', 'I', 'H'
+stlab:  .word txt_str, txt_dex, txt_con, txt_int, txt_cha
 txt_str:.scr "STR "
         .byte $ff
 txt_dex:.scr " DEX "
         .byte $ff
 txt_con:.scr " CON "
         .byte $ff
+txt_int:.scr " INT "
+        .byte $ff
 txt_cha:.scr " CHA "
         .byte $ff
-txt_left: .scr " POINTS "
+txt_left: .scr "POINTS "
         .byte $ff
 txt_name: .scr "NAME? "
         .byte $ff
@@ -774,7 +782,7 @@ txt_class: .scr "1 FIGHTER 2 PRIEST 3 MAGE 4 THIEF"
         .byte $ff
 txt_rkeys: .scr "R:ROLL AGAIN RETURN:KEEP X:NO"
         .byte $ff
-txt_pbkeys: .scr "S D C H:+ SHIFT:- RETURN:KEEP X:NO"
+txt_pbkeys: .scr "S D C I H:+ SHIFT:- RETURN:KEEP X:NO"
         .byte $ff
 txt_tvkeys: .scr "R:ROLL UP J:JOIN L:LEAVE X:EXIT"
         .byte $ff

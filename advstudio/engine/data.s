@@ -80,9 +80,11 @@ txt_dex:    .scr " DEX "
             .byte $ff
 txt_con:    .scr " CON "
             .byte $ff
+txt_int:    .scr " INT "
+            .byte $ff
 txt_cha:    .scr " CHA "
             .byte $ff
-txt_xp:     .scr " XP "
+txt_xp:     .scr "  XP "
             .byte $ff
 txt_load:   .scr "  LOAD "
         .byte $ff
