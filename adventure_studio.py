@@ -2465,7 +2465,8 @@ class NpcScreen(Screen):
     hire NAME) and leave by script (npc NAME leaves) - a hireling has a fee and wages."""
     title = "NPCs and hirelings"
     NUMS = ("level", "hp", "str", "dex", "con", "int", "cha", "move")
-    MONEYS = (("money_d", "Money they carry (£ s d)"), ("fee_d", "Fee to hire (£ s d)"), ("wage_d", "Wages (£ s d)"))
+    MONEYS = (("money_d", "Money they carry (£ s d)"), ("fee_d", "Fee to hire (£ s d)"), ("wage_d", "Wages (£ s d)"),
+              ("leave_d", "Pays the party on leaving, alive"))
 
     def __init__(self, parent, app):
         super().__init__(parent, app)
@@ -2520,7 +2521,9 @@ class NpcScreen(Screen):
         label(self, "SCRIPTS:  join npc Old Tam   /   npc Old Tam leaves   /   if npc Old Tam is with us\n"
                     "HIRELINGS:  hire Gorm  (the fee, then he joins)   /   pay wages  (every hireling with the party is "
                     "paid,\nor leaves - put it in a common script and call it at the gates and bridges)   /   pay wages Gorm\n"
-                    "ONCE IN THE PARTY THEY ARE ORDINARY CHARACTERS: THE PLAYER PLAYS THEM, THEY SAVE, FIGHT AND CAN DIE.",
+                    "ONCE IN THE PARTY THEY ARE ORDINARY CHARACTERS: THE PLAYER PLAYS THEM, THEY SAVE, FIGHT AND CAN DIE.\n"
+                    "PAYS THE PARTY ON LEAVING: GIVEN WHEN A SCRIPT SAYS  npc NAME leaves  AND THEY ARE ALIVE - A RETAINER FOR "
+                    "BRINGING THEM HOME (NOT\nWHEN THEY QUIT UNPAID, ARE LEFT IN A TAVERN, OR ARE DEAD).",
               fg=GREY, font=FONT_S, justify="left").pack(anchor="w", padx=8, pady=4)
         self.cur = None
         self.show()

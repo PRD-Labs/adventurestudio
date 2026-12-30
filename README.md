@@ -390,6 +390,13 @@ if npc Old Tam is with us        (or: is not with us)
 A **hireling** also has a **fee** and **wages**. `hire Gorm` asks the fee on the paying screen and
 he joins if it is paid (not again if he is already with you).
 
+**Paid on leaving.** Any NPC or hireling can also *pay the party on leaving*: when a script says
+`npc Mercer leaves` and he is alive (down will do), he pays - MERCER PAYS THE PARTY AND LEAVES. -
+and the coins go to whoever can carry them. Not when he quits unpaid, is left in a tavern, or is
+dead. With the fee and the wages that makes three amounts, enough for an escort: a merchant who
+pays nothing to come along and £5 to be brought home alive, a guide who costs 2s to hire and 1s
+a week, or a sellsword with a fee, wages and nothing at the end.
+
 **Pay day.** The game pays its hirelings by itself: *Hirelings are paid every 7 days* (on the
 NPCs screen). On the first step after the wages fall due, each hireling in the party asks -
 GORM WANTS THE WAGES. - the paying screen comes up, and whoever isn't paid (X) leaves:

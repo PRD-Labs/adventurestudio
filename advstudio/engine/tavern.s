@@ -408,6 +408,39 @@ npcop:  ldx TVNAME
 @r:     rts
 @out:   jsr npcfind
         bcs @r
+        stx tv_i                ; (brought back alive - down will do, not dead - they pay what
+        jsr charstat            ;  the studio set: WAGES' second part, 16 x pounds, shillings,
+        cmp #2                  ;  pence, as coins)
+        bcs @gone
+        jsr ldfix
+        .word n_wages, XBUF
+        bcs @gone
+        lda tv_k                ; x 6
+        asl a
+        sta tv_n
+        asl a
+        adc tv_n
+        tay
+        ldx #0
+        lda #0
+        sta tv_n
+@cp:    lda XBUF+32,y
+        sta mP,x
+        ora tv_n
+        sta tv_n
+        iny
+        inx
+        cpx #6
+        bne @cp
+        lda tv_n
+        beq @gone
+        lda #<txt_paysus
+        ldy #>txt_paysus
+        jsr wsay
+        jsr give_coins
+        jsr showgold
+        jsr pause
+@gone:  ldx tv_i
         jsr partyrm
         jsr allstats
         jsr allloads
@@ -540,6 +573,8 @@ n_wages:.text "WAGES"
 txt_wants: .scr " WANTS THE WAGES."
         .byte $ff
 txt_quits: .scr " LEAVES THE PARTY, UNPAID."
+        .byte $ff
+txt_paysus: .scr " PAYS THE PARTY AND LEAVES."
         .byte $ff
 
 ; empty place X (all arrays)
