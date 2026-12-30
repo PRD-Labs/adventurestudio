@@ -398,6 +398,8 @@ class Compiler:
             if not 1 <= cnt <= 255:
                 raise ScriptError(n, "1 to 255 notes at a time")
             self.emit("notes", (1 if m.group(3) == "5" else 0) + (2 if m.group(1) else 0), cnt)
+        elif kw == "take" and re.match(r"forged\s+notes?$", r, re.I):   # all of them, known or not
+            self.emit("detect", 2)
         elif kw in ("give", "take"):
             m = re.match(r"(gold|money|item|xp|experience)\s+(.+)$", r, re.I)
             if not m:

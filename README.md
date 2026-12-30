@@ -310,6 +310,20 @@ The thieves' guild can know what the party doesn't:
 
 Notes the party has found out (a bank, a shop, a plain `detect forgeries`) don't count.
 
+`take forged notes` takes every forged note the party carries, known or not (`if result 1`: it
+had some) - the guild relieving them of the evidence, a magistrate's men, a pickpocket with taste.
+
+**In camp, the party deals with the false notes it knows of** (*NOTES* on the camp menu):
+
+* **Pass them off** - back into the purse, unmarked, to be spent like good ones: each shop's
+  *Spots forged notes %* decides whether it is caught (and a catch costs reputation, as ever);
+  a bank always catches it.
+* **Burn them** - gone.
+* **Keep them** - as they are, known for forgeries (they can't be spent).
+
+Only the notes the party knows are false are offered: the ones it hasn't found out about are
+already in the purse.
+
 In the game **V** (view) shows a character: money, notes, load and moves. There **I** shows what
 they wear and their pack of 8 things (**T** trade, **R** ready, **D** drop), **P** pools the
 party's money (notes too) with this character, **S** shares the coins out, **N** goes to the next.

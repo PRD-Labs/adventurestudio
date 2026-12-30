@@ -4,6 +4,7 @@
         jmp sellmode            ; $b200
         .include "sell.s"
         .include "pwio.s"
+        .include "savef.s"
 ; fname = the name at A/X + the adventure's id in hex -> Y its length (as grave.s's, in TAV)
 gadv:   jsr fixname
         ldy fnlen

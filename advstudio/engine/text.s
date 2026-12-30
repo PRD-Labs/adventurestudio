@@ -187,8 +187,11 @@ menu:
         bne @c3
         inc p2+1
 @c3:    jsr putsp
+        ldx menun               ; (two spaces between options; one when there are 7 or more)
+        cpx #7
+        bcs @c4
         jsr putc
-        ldx menui
+@c4:    ldx menui
         inx
         cpx menun
         bne @opt

@@ -378,11 +378,26 @@ op_notes:                       ; bank notes for the party: kind (0 £1, 1 £5; 
         rts
 
 op_detect:                      ; forged notes the party has become known -> result 1 if any;
-        jsr fetch               ; 1 (quietly): only whether it carries any it doesn't know of
-        sta t3
+        jsr fetch               ; 1 (quietly): only whether it carries any it doesn't know of;
+        sta t3                  ; 2 (take forged notes): all taken, known or not -> result 1 if any
         ldy #0
         sty t2
-@l:     lda S_NOTES+2,y         ; (the six characters' £1 and £5 forgeries)
+@l:     lda t3
+        cmp #2
+        bne @k
+        lda S_NOTES+2,y
+        ora S_NOTES+3,y
+        ora S_NOTES+4,y
+        ora S_NOTES+5,y
+        beq @n
+        inc t2
+        lda #0
+        sta S_NOTES+2,y
+        sta S_NOTES+3,y
+        sta S_NOTES+4,y
+        sta S_NOTES+5,y
+        beq @n
+@k:     lda S_NOTES+2,y         ; (the six characters' £1 and £5 forgeries)
         ora S_NOTES+3,y
         beq @n
         inc t2

@@ -654,7 +654,7 @@ camp:
         .word txt_camp
         lda #<m_camp
         ldx #>m_camp
-        ldy #6
+        ldy #7
         jsr menuconst
         cmp #1
         bne @c2
@@ -687,8 +687,14 @@ camp:
 @c5:    cmp #5
         bne @c6
         jmp magic
-@c6:    jsr cleartext
+@c6:    cmp #6
+        bne @c7
+        lda #$18                ; (the overlay: falsenotes)
+        jsr tavrun
         jmp mainmenu
+@c7:    jsr cleartext
+        jmp mainmenu
+
 
 ; eight hours' rest: everyone eats first; those not hungry heal (and, when spells come,
 ; only those not hungry get their spells back: the same test)

@@ -295,6 +295,14 @@ dname:  lda #<n_dirty             ; D + the adventure's id
         rts
 n_dirty:.text "D"
         .byte 0
+txt_saved:  .scr "GAME SAVED."
+            .byte $ff
+txt_diskerr:.scr "DISK ERROR - NOTHING WAS DONE."
+            .byte $ff
+n_save: .text "S"                ; (+ the adventure's id, the game's number, its part)
+        .byte 0
+n_start:.text "START"
+        .byte 0
 n_tvstart: .text "TAVSTART"
         .byte 0
 n_tavs: .text "TAVERNS"

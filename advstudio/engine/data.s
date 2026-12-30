@@ -29,6 +29,8 @@ m_camp:   .scr "SAVE"
           .byte $ff
           .scr "MAGIC"
           .byte $ff
+          .scr "NOTES"
+          .byte $ff
           .scr "EXIT"
           .byte $ff
 
@@ -47,10 +49,6 @@ txt_nothing:.scr "YOU FIND NOTHING SPECIAL."
 txt_ambush: .scr "MONSTERS ATTACK!"
             .byte $ff
 txt_camp:   .scr "THE PARTY MAKES CAMP."
-            .byte $ff
-txt_saved:  .scr "GAME SAVED."
-            .byte $ff
-txt_diskerr:.scr "DISK ERROR - NOTHING WAS DONE."
             .byte $ff
 txt_rested: .scr "THE PARTY RESTS FOR EIGHT HOURS."
             .byte $ff
@@ -84,8 +82,6 @@ txt_con:    .scr " CON "
             .byte $ff
 txt_xp:     .scr "  XP "
             .byte $ff
-txt_empty:  .scr "THE PACK IS EMPTY."
-        .byte $ff
 txt_load:   .scr "  LOAD "
         .byte $ff
 txt_mv:     .scr " LB  MOVE "
