@@ -14,6 +14,12 @@ basic_end:
         .fill $0810-*, 0
 
 start:
+        lda #0                  ; the engine's variables start at 0 (a real C64's RAM doesn't)
+        tax
+@z:     sta VARS,x
+        sta VARS+256,x
+        inx
+        bne @z
         lda $ba                 ; the drive the game was loaded from
         bne @d
         lda #8
@@ -21,7 +27,6 @@ start:
         lda #$36                ; BASIC ROM off (RAM at $a000-$bfff), KERNAL and I/O on
         sta $01
         jsr init_screen
-        jsr init_random
         ; safe interrupt vectors in the RAM under the KERNAL (it is switched out while copying)
         sei
         lda #$35

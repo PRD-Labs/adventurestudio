@@ -19,6 +19,16 @@ n_splb: .text "SPLASHB"
         .byte 0
 
 spl_show:
+        lda #$ff                ; the random numbers' seed (here: run once, at boot)
+        sta $d40e
+        sta $d40f
+        lda #$80
+        sta $d412               ; voice 3 noise
+        lda $d41b
+        ora #1
+        sta rnds
+        lda $d012
+        sta rnds+1
         lda spl_on
         beq @r
         jsr ldfix

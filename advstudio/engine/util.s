@@ -2,18 +2,6 @@
 ;  utilities: random numbers, dice, arithmetic, keys, delays
 ; ============================================================================
 
-init_random:
-        lda #$ff
-        sta $d40e
-        sta $d40f
-        lda #$80
-        sta $d412               ; voice 3 noise
-        lda $d41b
-        ora #1
-        sta rnds
-        lda $d012
-        sta rnds+1
-        rts
 
 ; random byte in A (LFSR mixed with the SID noise)
 rnd:

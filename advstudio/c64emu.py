@@ -45,7 +45,9 @@ class C64:
               0xFFD8: "SAVE", 0xFFE4: "GETIN", 0xFFB7: "READST", 0xFFE7: "CLALL", 0xFFDE: "RDTIM"}
 
     def __init__(self, disk_dir, seed=1):
-        self.ram = bytearray(65536)
+        # a real C64 switches on with its RAM in stripes of $00 and $ff (as VICE does), not 0:
+        # the game must not count on memory it hasn't written
+        self.ram = bytearray(b"\0\0\xff\xff\xff\xff\0\0" * 8192)
         self.io = bytearray(4096)
         self.color = bytearray(1024)
         self.ram[0] = 0x2F
