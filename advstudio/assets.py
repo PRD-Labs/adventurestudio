@@ -438,6 +438,23 @@ def door_forest(rnd):
     return cv
 
 
+def brace(cv, x0, y0, x1, y1, c, soft=None, thick=2.6):
+    """A diagonal timber from (x0, y0) to (x1, y1) (multicolour pixels): the same thickness all the
+    way, and where it only partly covers a pixel, the softening colour (if given) instead of a
+    hard step."""
+    n = x1 - x0
+    for i in range(n + 1):
+        x = x0 + i
+        yc = y0 + (y1 - y0) * i / n
+        top, bot = yc - thick / 2, yc + thick / 2
+        for y in range(int(top) - 1, int(bot) + 2):
+            cover = max(0.0, min(bot, y + 1) - max(top, y))
+            if cover >= 0.7:
+                cv.set(x, y, c)
+            elif cover >= 0.3 and soft is not None and cv.get(x, y) != c:
+                cv.set(x, y, soft)
+
+
 def wall_town(rnd):
     cv = MC(88, 88, 1)
     cv.speckle(0, 0, 43, 62, 12, 120, rnd)                    # weathered plaster
@@ -446,10 +463,8 @@ def wall_town(rnd):
         cv.hline(0, 43, y1, 0)
     for x in (0, 21, 42):
         cv.rect(x, 0, x + 1, 62, 9)
-    cv.line(2, 30, 20, 4, 9)
-    cv.line(3, 30, 20, 5, 9)
-    cv.line(23, 4, 41, 30, 9)
-    cv.line(23, 5, 40, 30, 9)
+    brace(cv, 2, 30, 20, 3, 9)                                # the braces: an even slope (3 rows
+    brace(cv, 23, 3, 41, 30, 9)                               #   every 2 pixels), even thickness
     for x0 in (6, 28):                                        # windows
         cv.rect(x0, 38, x0 + 9, 54, 9)
         cv.rect(x0 + 1, 39, x0 + 8, 53, 0)
@@ -1042,6 +1057,30 @@ def write_defaults(root, seed=64):
         p = os.path.join(art, "pictures", name + ".png")
         if not os.path.exists(p):
             _legal_save(picture_img(name, rnd).rgb(), p, "char")
+
+
+# the town walls as the studio first drew them (their pixels' SHA-1): a project still using them
+# gets the redrawn ones (even, soft-edged braces); art anyone has changed is left alone
+OLD_TOWN = {"wall.png": "9c02b4b2db9234b07fc5a4210a2f5cd7094b5423",
+            "door.png": "bb586337c82fb82988c9ec83d42aeb2713b20f48"}
+
+
+def refresh_default_art(root, seed=64):
+    """Replace built-in art that has been redrawn since, where the project still has it unchanged."""
+    import hashlib
+    dd = os.path.join(root, "art", "walls", "town")
+    paths = {n: os.path.join(dd, n) for n in OLD_TOWN}
+    if not all(os.path.exists(p) for p in paths.values()):
+        return []
+    if not all(hashlib.sha1(Image.open(p).convert("RGBA").tobytes()).hexdigest() == OLD_TOWN[n]
+               for n, p in paths.items()):
+        return []
+    wf, df = WALLSETS["town"]
+    w, d = wf(random.Random(seed)).rgb(), df(random.Random(seed)).rgb()
+    bd = BACKDROPS[DEFAULT_BACKDROP["town"]](random.Random(seed)).rgb()
+    _legal_save(w, paths["wall.png"], "char", [w, d, bd])
+    _legal_save(d, paths["door.png"], "char", [w, d, bd])
+    return ["the town walls redrawn (smoother braces)"]
 
 
 def upgrade_project_art(root):

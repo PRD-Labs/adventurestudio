@@ -123,13 +123,26 @@ def mc_bits(index, colours):
     return min(range(4), key=lambda k: DIST[index][colours[k]])
 
 
-def encode_cell(pixels, shared):
+def encode_cell(pixels, shared, behind=None):
     """pixels: 8 rows x 4 multicolour pixels (indexes or None).  shared = (bg, mc1, mc2).
     Returns (data 8 bytes, mask 8 bytes, cell colour 0-7 or 255 when %11 is not used)."""
     from collections import Counter
     h = Counter(v for row in pixels for v in row if v is not None)
     colour = min(range(8), key=lambda c: (_cell_error(h, shared + (c,)), c not in h)) if h else 0
     opts = shared + (colour,)
+    # A wall's edge over the backdrop: the cell's own colour is the backdrop's there too (the sky
+    # behind a roof).  If more of the cell is backdrop than wall in that colour, the wall gives the
+    # colour up (its few pixels take the nearest shared colour) and the sky stays the sky.
+    # (behind: for each backdrop drawn behind this wall, which pixels of this cell use its own
+    # colour, and that colour - only a backdrop that shows its own colour through the gaps, in a
+    # different colour, is in the way)
+    holes = sum(1 for row in pixels for v in row if v is None)
+    if holes and behind:
+        clash = any(bc != colour and any(b3[y][x] and pixels[y][x] is None for y in range(8) for x in range(4))
+                    for b3, bc in behind)
+        own = sum(n for k, n in h.items() if min(range(4), key=lambda j: DIST[k][opts[j]]) == 3)
+        if clash and own and holes > own:
+            opts = tuple(shared) + (shared[0],)
     data, mask, used3 = [], [], False
     for row in pixels:
         db = mb = 0
@@ -146,8 +159,9 @@ def encode_cell(pixels, shared):
     return bytes(data), bytes(mask), (colour if used3 else 255)
 
 
-def grid_cells(grid, shared, cols=None, rows=None):
-    """A grid of indexes (multicolour pairs) -> {cell number: (data, mask, colour)} for covered cells."""
+def grid_cells(grid, shared, cols=None, rows=None, behind=None):
+    """A grid of indexes (multicolour pairs) -> {cell number: (data, mask, colour)} for covered cells.
+    behind: {cell number: [(4x8 own-colour use, colour) for each backdrop]} (wall pieces)."""
     rows = rows or len(grid) // 8
     cols = cols or len(grid[0]) // 8
     out = {}
@@ -163,7 +177,7 @@ def grid_cells(grid, shared, cols=None, rows=None):
                     r.append(v)
                 px.append(r)
             if any(v is not None for row in px for v in row):
-                out[cy * cols + cx] = encode_cell(px, shared)
+                out[cy * cols + cx] = encode_cell(px, shared, (behind or {}).get(cy * cols + cx))
     return out
 
 
@@ -264,8 +278,19 @@ def background(colours, ceiling=None, floor=None):
     return g
 
 
-def grid_to_cells(grid, colours):
-    return grid_cells(grid, tuple(colours[:3]), CELLS, CELLS)
+def grid_to_cells(grid, colours, behind=None):
+    return grid_cells(grid, tuple(colours[:3]), CELLS, CELLS, behind)
+
+
+def own_colour_use(back_grids, colours):
+    """For backdrops (88x88 index grids): {cell: [(4x8 bools: pixel uses the cell's own colour,
+    that colour)]}, as the backdrop is encoded."""
+    out = {}
+    for g in back_grids:
+        for c, (data, _mask, col) in grid_cells(g, tuple(colours[:3]), CELLS, CELLS).items():
+            use = [[(data[y] >> (6 - 2 * x)) & 3 == 3 for x in range(4)] for y in range(8)]
+            out.setdefault(c, []).append((use, col))
+    return out
 
 
 def encode_piece(cells):
@@ -298,7 +323,8 @@ def _grid(x, size=None):
     return x
 
 
-def wallset(wall_png, door_png, colours=None, base=0xA000, ceiling=None, floor=None, backdrop=None):
+def wallset(wall_png, door_png, colours=None, base=0xA000, ceiling=None, floor=None, backdrop=None,
+            behind=None):
     """Build the WALL file: slot tables for the 4 facings, then the wall and door pieces.
 
     Layout (loaded at `base`):
@@ -328,12 +354,12 @@ def wallset(wall_png, door_png, colours=None, base=0xA000, ceiling=None, floor=N
     pieces = bytearray()
     ptrs = []
     for lx, d, side in slots:
-        pw = encode_piece(grid_to_cells(render_slot(wall, lx, d, side), colours))
+        pw = encode_piece(grid_to_cells(render_slot(wall, lx, d, side), colours, behind))
         if d >= 3:                       # far away a door looks like a wall
             ptrs.append((len(pieces), len(pieces)))
             pieces += pw
             continue
-        pd = encode_piece(grid_to_cells(render_slot(door, lx, d, side), colours))
+        pd = encode_piece(grid_to_cells(render_slot(door, lx, d, side), colours, behind))
         ptrs.append((len(pieces), len(pieces) + len(pw)))
         pieces += pw + pd
     start = base + len(head)

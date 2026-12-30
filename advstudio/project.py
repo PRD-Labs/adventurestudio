@@ -143,6 +143,9 @@ class Project:
                     m["backdrop"] = assets.DEFAULT_BACKDROP.get(m.get("wallset", "stone"), "")
             self.doc.setdefault("combat", {"floor": "floor", "obstacle": "rock"})
             self.doc["gfx"] = 2
+        if self.doc.get("gfx", 1) < 3:
+            self.upgraded += assets.refresh_default_art(self.root)
+            self.doc["gfx"] = max(3, self.doc.get("gfx", 1))
             self.dirty = True
         if "magic" not in self.doc:
             # spells came in: the usual two kinds of magic and the starter spells
@@ -384,7 +387,7 @@ def create(root, title="MY ADVENTURE", sample=True):
     os.makedirs(root, exist_ok=True)
     assets.write_defaults(root)
     from . import magic as MG
-    doc = {"format": FORMAT, "gfx": 2, "money": 2, "food": 1, "names": 1, "magic": [dict(k) for k in MG.DEFAULT_KINDS], "hunger": True,
+    doc = {"format": FORMAT, "gfx": 3, "money": 2, "food": 1, "names": 1, "magic": [dict(k) for k in MG.DEFAULT_KINDS], "hunger": True,
            "time": {"start_hour": 8, "dungeon": 1, "overworld": 60}, "combat": {"floor": "floor", "obstacle": "rock"}, "title": title.upper(), "author": "", "maps": [],
            "start": {"map": "", "x": 1, "y": 1, "facing": "N"}, "money_d": 600,
            "blocked_tiles": [i for i, (_n, b) in enumerate(assets.TILES) if b],

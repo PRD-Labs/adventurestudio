@@ -345,7 +345,8 @@ class Builder:
                 if pin:
                     mc1, mc2 = pin
                 cols = (0, mc1, mc2, cell)
-                data, cols = G.wallset(grids[0], grids[1], colours=cols)
+                data, cols = G.wallset(grids[0], grids[1], colours=cols,
+                                       behind=G.own_colour_use(grids[2:], cols))
             except ValueError as ex:
                 self.problem("wall set %s" % wname, str(ex))
                 continue
