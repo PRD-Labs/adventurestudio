@@ -92,6 +92,7 @@ class C64:
         self.kernal_ram(0)
         for a in (0xFDA3, 0xFD50, 0xFD15, 0xFF5B):
             self.ram[a] = 0x60
+        self.ram[0xE394] = 0                    # (no BASIC cold start to call here)
         self.ef_ctrl, self.ef_bank = 6, 0
         self.ram[1] = 0x37
         self.pc = coldstart
@@ -392,7 +393,7 @@ class C64:
                 if pc >= 0xFF00:
                     if pc == 0xFFFF:
                         return "halt"
-                    if pc in self.KERNAL:
+                    if pc in self.KERNAL and self.ram[1] & 2:   # (only while the KERNAL ROM is in)
                         self.kernal(self.KERNAL[pc])
                         n += 1
                         continue

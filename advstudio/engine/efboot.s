@@ -35,13 +35,24 @@ coldstart:
         jsr $fd50               ; RAMTAS
         jsr $fd15               ; RESTOR
         jsr $ff5b               ; CINT
-        cli
+        lda $e394               ; ... and the rest of a normal start-up: BASIC's cold start
+        cmp #$20                ; begins with two JSRs (the vectors at $0300, BASIC's zero page;
+        bne @nb                 ; JiffyDOS sets itself up in the first), as the game would have
+        lda $e397               ; after LOAD"GAME",8 - only the banner and READY. are left out
+        cmp #$20
+        bne @nb
+        jsr @b1
+        jsr @b2
+@nb:    cli
         ldx #0
 @c:     lda LDRIMG,x
         sta $df00,x
         inx
         bne @c
         jmp efboot
+@b1:    jmp ($e395)
+@b2:    jmp ($e398)
+        .assert * <= DIR, "the cartridge start-up runs into the directory"
 
 ; ---- the loader: assembled for $DF00, stored at LDRIMG -----------------------------
         * = $df00
