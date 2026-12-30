@@ -2506,6 +2506,17 @@ class NpcScreen(Screen):
         button(rr, "Remove", self.item_remove).pack(side="left", padx=2)
         self.used = label(pk, "", fg=CYAN, font=FONT_S, justify="left", wraplength=260)
         self.used.pack(anchor="w", padx=6, pady=6)
+        wr = boxed(pk, "Pay day")
+        wr.pack(fill="x", padx=6, pady=6)
+        self.wdays = tk.StringVar(value=str(self.pr.doc.get("wage_days", 7)))
+        r2 = tk.Frame(wr, bg=BG)
+        r2.pack(anchor="w", padx=4, pady=2)
+        label(r2, "Hirelings are paid every", font=FONT_S).pack(side="left")
+        entry(r2, self.wdays, 4).pack(side="left", padx=2)
+        label(r2, "days", font=FONT_S).pack(side="left")
+        label(wr, "THE GAME ASKS BY ITSELF, ON THE FIRST STEP OF THE DAY THE\nWAGES FALL DUE: EACH HIRELING ASKS, "
+                  "AND THE UNPAID LEAVE.\n0: NEVER BY ITSELF - ONLY WHEN A SCRIPT SAYS  pay wages.",
+              fg=GREY, font=FONT_S, justify="left").pack(anchor="w", padx=4, pady=2)
         label(self, "SCRIPTS:  join npc Old Tam   /   npc Old Tam leaves   /   if npc Old Tam is with us\n"
                     "HIRELINGS:  hire Gorm  (the fee, then he joins)   /   pay wages  (every hireling with the party is "
                     "paid,\nor leaves - put it in a common script and call it at the gates and bridges)   /   pay wages Gorm\n"
@@ -2549,6 +2560,13 @@ class NpcScreen(Screen):
         self.used.config(text=("USED BY: " + ", ".join(uses[:8])) if uses else "NO EVENT USES THEM YET.")
 
     def commit(self):
+        try:
+            wd = max(0, min(254, int(self.wdays.get() or 0)))
+            if self.pr.doc.get("wage_days", 7) != wd:
+                self.pr.doc["wage_days"] = wd
+                self.app.changed()
+        except (ValueError, AttributeError):
+            pass
         if self.cur is None or self.cur >= len(self.recs()):
             return
         c = self.recs()[self.cur]

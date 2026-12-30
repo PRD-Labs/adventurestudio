@@ -155,8 +155,10 @@ class Names:
 
     def counter(self, name):
         k = name.strip().lower()
+        if k == "days":                           # 59: the engine adds 1 each midnight (to 255)
+            return 59
         if k not in self.counters:
-            if len(self.counters) >= 59:          # (60: the reputation; 61-63 the engine's)
+            if len(self.counters) >= 58:          # (59: days; 60: the reputation; 61-63 the engine's)
                 raise KeyError(name)
             self.counters[k] = len(self.counters) + 1
         return self.counters[k]
@@ -281,6 +283,21 @@ class Builder:
             game[self.symbols[sym] - 0x0801 + 2] = c
         # after a file that isn't there: read the drive's error channel (its light stops flashing)
         game[self.symbols["ec_on"] - 0x0801 + 2] = 1 if pr.doc.get("clear_drive_errors", True) else 0
+        # hirelings' pay day: every so many days (the counter days); none -> the step's call is a BIT
+        npcs = pr.doc.get("npcs", [])[:16]
+        wdays = max(0, min(254, int(pr.doc.get("wage_days", 7) or 0)))
+        paid = [c for c in npcs if c.get("kind") == "hireling" and int(c.get("wage_d", 0) or 0)]
+        if not (paid and wdays):
+            game[self.symbols["pchk_at"] - 0x0801 + 2] = 0x2C
+        g7 = bytearray(self.files["GAME7"])
+        g7[self.symbols["pd_imm"] - 0xCB00 + 2] = max(1, wdays)
+        self.files["GAME7"] = bytes(g7)
+        w = bytearray(32)
+        for k, c in enumerate(npcs):
+            if c.get("kind") == "hireling":
+                v = min(65535, int(c.get("wage_d", 0) or 0))
+                w[2 * k], w[2 * k + 1] = v & 0xFF, v >> 8
+        self.files["WAGES"] = prg(0xA000, bytes(w))
         self.files["GAME"] = bytes(game)
         fnt = pr.image("art/font.png").convert("RGB")
         try:

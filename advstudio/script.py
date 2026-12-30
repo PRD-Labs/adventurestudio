@@ -873,6 +873,8 @@ class Compiler:
                          "take money %dd" % w, "if not paid",
                          'say "%s LEAVES THE PARTY."' % nm.upper().replace('"', "'"),
                          "npc %s leaves" % nm, "end", "end"]
+            if not m.group(1):
+                body += ["counter days = 0"]          # (the game's own pay day counts from here)
         self.lines[self.i:self.i] = [(n, b) for b in body]
 
     def condition(self, n, c):

@@ -73,7 +73,10 @@ pass_hour:
         bcc @r
         lda #0
         sta S_HOUR
-        inc S_DAY
+        inc S_VARS+59           ; (the counter "days": one more each midnight, to 255 - scripts set it back)
+        bne @d
+        dec S_VARS+59
+@d:     inc S_DAY
         bne @r
         inc S_DAY+1
 @r:     rts

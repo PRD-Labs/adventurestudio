@@ -477,6 +477,7 @@ forward:
         jsr sayi
         .word txt_gethun
 @fed:
+pchk_at:jsr paychk              ; (hirelings' pay day? - a BIT when the adventure has none)
         ; a random encounter?
         lda MP_ENC
         beq @ev
@@ -689,8 +690,8 @@ camp:
         jmp magic
 @c6:    cmp #6
         bne @c7
-        lda #$18                ; (the overlay: falsenotes)
-        jsr tavrun
+        lda #3                  ; (the second overlay: falsenotes)
+        jsr tav2run
         jmp mainmenu
 @c7:    jsr cleartext
         jmp mainmenu

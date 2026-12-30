@@ -556,7 +556,16 @@ showchange:
         lda num+1
         adc o_g+1,x
         sta num+1
-        rts
+pd_rts: rts
+
+; each step: wages due? (the counter days at the adventure's pay day: the studio puts it in pd_imm,
+; and turns the call into a BIT when the adventure has no hirelings) -> the overlay's payday
+paychk: lda S_VARS+59
+        cmp #7
+pd_imm  = *-1
+        bcc pd_rts
+        lda #$1b
+        jmp tavrun
 
 ; the rumour's text, with its number put in (op_rumour, in GAME5)
 rumtext:

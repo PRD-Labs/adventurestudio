@@ -388,16 +388,15 @@ if npc Old Tam is with us        (or: is not with us)
 ```
 
 A **hireling** also has a **fee** and **wages**. `hire Gorm` asks the fee on the paying screen and
-he joins if it is paid (not again if he is already with you). `pay wages` asks each hireling in
-the party for their wages; whoever isn't paid leaves. Put it in a common script and call it at
-the choke points - the bridge, the city gate, the tavern door - and the party pays its way:
+he joins if it is paid (not again if he is already with you).
 
-```
-common script "wage day":    pay wages
-any bridge event:            call wage day
-```
-
-(`pay wages Gorm` pays one.) An NPC left in a tavern can be taken on again there; a dead one is
+**Pay day.** The game pays its hirelings by itself: *Hirelings are paid every 7 days* (on the
+NPCs screen). On the first step after the wages fall due, each hireling in the party asks -
+GORM WANTS THE WAGES. - the paying screen comes up, and whoever isn't paid (X) leaves:
+LARK LEAVES THE PARTY, UNPAID. Then the days count again from 0. Set it to 0 and the game never
+asks by itself; scripts do it with `pay wages` (everyone, and the days start again) or
+`pay wages Gorm` (one). The counter `days` is the game's count of the days since pay day (one
+more each midnight, to 255): `if counter days >= 5` warns that wages are near. An NPC left in a tavern can be taken on again there; a dead one is
 buried with the rest.
 
 **Common scripts** (*Main menu -> Edit common scripts*) are written once and run from any event

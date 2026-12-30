@@ -453,6 +453,95 @@ npcmark:ldx S_NPC
 @no:    pla
 @r:     rts
 
+; ---- pay day (paychk, each step, when the counter days has reached the adventure's pay day):
+; each hireling in the party asks for their wages (file WAGES: 16 x pence) - the paying screen -
+; and whoever isn't paid leaves.  The counter days starts again from 0.
+payday: lda #0
+        sta S_VARS+59
+        jsr ldfix
+        .word n_wages, XBUF
+        bcs @r
+        lda S_NPC
+        sta tv_i                ; (from the last: a hireling leaving moves only those after)
+@l:     dec tv_i
+        bmi @r
+        ldx tv_i
+        lda S_UIDHI,x
+        cmp #$ff
+        bne @l
+        lda S_UIDLO,x
+        and #15
+        asl a
+        tay
+        lda XBUF,y
+        sta mr
+        lda XBUF+1,y
+        sta mr+1
+        ora mr
+        beq @l
+        lda #<txt_wants
+        ldy #>txt_wants
+        jsr wsay
+        jsr pause
+        lda S_SHOP              ; (as take money: change is no trouble)
+        pha
+        lda #255
+        sta S_SHOP
+        jsr pay
+        tax
+        pla
+        sta S_SHOP
+        cpx #1
+        beq @paid
+        lda #<txt_quits
+        ldy #>txt_quits
+        jsr wsay
+        ldx tv_i
+        jsr partyrm
+        jsr allstats
+        jsr allloads
+        jsr pause
+        jmp @l
+@paid:  jsr showgold
+        jmp @l
+@r:     jmp cleartext
+; say: character tv_i's name, then the text at A/Y
+wsay:   sta p1
+        sty p1+1
+        ldx tv_i
+        jsr charptr
+        ldy #10
+@t:     dey
+        lda (p5),y
+        cmp #32
+        beq @t
+        iny
+        sty tv_n
+        ldy #0
+@n:     lda (p5),y
+        sta msgbuf,y
+        iny
+        cpy tv_n
+        bne @n
+        ldx tv_n
+        ldy #0
+@c:     lda (p1),y
+        sta msgbuf,x
+        inx
+        iny
+        cmp #$ff
+        bne @c
+        jsr cleartext
+        jsr setp2i
+        .word msgbuf
+        jmp say
+n_wages:.text "WAGES"
+        .byte 0
+txt_wants: .scr " WANTS THE WAGES."
+        .byte $ff
+txt_quits: .scr " LEAVES THE PARTY, UNPAID."
+        .byte $ff
+
 ; empty place X (all arrays)
 partyclear:
         stx tv_ch
