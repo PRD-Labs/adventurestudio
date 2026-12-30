@@ -5071,12 +5071,9 @@ class BuildScreen(Screen):
         self.with_reu = tk.BooleanVar(value=False)
         tk.Checkbutton(r, text="test play with an REU", variable=self.with_reu, bg=BG, fg=FG, selectcolor=BG,
                        activebackground=BG, font=FONT_S).pack(side="left", padx=8)
-        self.with_1541 = tk.BooleanVar(value=False)
-        tk.Checkbutton(r, text="from 1541 disks", variable=self.with_1541, bg=BG, fg=FG, selectcolor=BG,
-                       activebackground=BG, font=FONT_S, command=lambda: self.with_1581.set(False)).pack(side="left", padx=8)
-        self.with_1581 = tk.BooleanVar(value=False)
-        tk.Checkbutton(r, text="from 1581 disks", variable=self.with_1581, bg=BG, fg=FG, selectcolor=BG,
-                       activebackground=BG, font=FONT_S, command=lambda: self.with_1541.set(False)).pack(side="left", padx=8)
+        label(r, "from", font=FONT_S).pack(side="left")
+        self.play_from = tk.StringVar(value=self.PLAY_FROM[0])
+        combo(r, self.PLAY_FROM, self.play_from, 14).pack(side="left", padx=4)
         self.log = tk.Text(self, bg="#000020", fg=FG, font=FONT_S, height=30)
         self.log.pack(fill="both", expand=True, pady=4)
         self.result = None
@@ -5107,6 +5104,9 @@ class BuildScreen(Screen):
                     self.say("Make it smaller (fewer or smaller pictures, wall sets, maps), or play it")
                     self.say("from the CMD HD / disk build, which has no such limit.")
                     res["crt"] = None
+                except Exception as ex:             # (the other releases are made already)
+                    res["crt"] = None
+                    res["failed"]["EasyFlash cartridge"] = "%s: %s" % (type(ex).__name__, ex)
         except BuildError as ex:
             self.say("\nTHE GAME COULD NOT BE COMPILED. FIX THESE FIRST:")
             for p in ex.problems:
@@ -5118,21 +5118,27 @@ class BuildScreen(Screen):
         self.result = res
         self.say("")
         self.say("DONE. %d files, %d bytes." % (res["files"], res["bytes"]))
-        self.say("  CMD HD package (ARC 2.50):  %s" % res["arc"])
-        self.say("      unpacks into the directory  %s" % res["folder"])
-        d81 = res.get("d81s") or []
-        self.say("  disk image (1581 / VICE):   %s" % ("none - see above" if not d81 else d81[0] if len(d81) == 1 else
-                                                     "%d disks, %s ... %s" % (len(d81), d81[0], os.path.basename(d81[-1]))))
-        d64 = res.get("d64") or []
-        self.say("  1541 disks (.d64):          %s" % ("none - see above" if not d64 else d64[0] if len(d64) == 1 else
-                                                     "%d disks, %s ... %s" % (len(d64), d64[0], os.path.basename(d64[-1]))))
-        self.say("  the files (zip / folder):   %s" % res["zip"])
+
+        def many(lst):
+            return ("NOT MADE" if not lst else lst[0] if len(lst) == 1 else
+                    "%d disks, %s ... %s" % (len(lst), lst[0], os.path.basename(lst[-1])))
+        self.say("  CMD HD package (ARC 2.50):  %s" % (res["arc"] or "NOT MADE"))
+        if res["arc"]:
+            self.say("      unpacks into the directory  %s" % res["folder"])
+        self.say("  1581 disk (.d81, VICE):     %s" % many(res.get("d81s")))
+        self.say("  1571 disks (.d71):          %s" % many(res.get("d71")))
+        self.say("  1541 disks (.d64):          %s" % many(res.get("d64")))
+        self.say("  the files (zip / folder):   %s" % (res["zip"] or "NOT MADE"))
         if res.get("crt"):
             self.say("  EasyFlash cartridge:        %s" % res["crt"]["crt"])
+        for what, why in res.get("failed", {}).items():
+            self.say("  NOT MADE - %s: %s" % (what, why))
         self.say("  " + res["easyflash"])
         self.say("")
         self.say(HELP_CMD)
         return res
+
+    PLAY_FROM = ["the drive", "1541 disks", "1571 disks", "1581 disks"]   # (a 1581 on one disk: the drive)
 
     def compile_crt(self):
         return self.compile(crt=True)
@@ -5140,10 +5146,13 @@ class BuildScreen(Screen):
     def play(self, start=None):
         res = self.compile()
         if res:
+            kind = {"1541 disks": "1541", "1571 disks": "1571", "1581 disks": "1581"}.get(self.play_from.get())
+            sets = res.get("disks%s" % kind) if kind else None
+            if kind and not sets and not (kind == "1581" and res.get("d81s")):
+                self.say("NO %s DISKS TO PLAY FROM: see above." % kind)
+                return
             PlayWindow(self.app, res["disk"], builder=self.builder, start=start, reu=self.with_reu.get(),
-                       disks1541=res.get("disks1541") if self.with_1541.get() else
-                       res.get("disks1581") or None if self.with_1581.get() else None,
-                       drive="1541" if self.with_1541.get() else "1581")
+                       disks1541=sets or None, drive=kind or "1541")
 
     def play_crt(self):
         res = self.compile(crt=True)
@@ -5170,6 +5179,8 @@ HELP_CMD = """HOW TO PLAY IT
   1541:     write the .d64 images to disks (NAME_1.d64 is disk 1);  LOAD"*",8  RUN  (BOOT, the
             first file of disk 1).  A bigger adventure is spread over several disks: the game
             asks for the one it needs ("INSERT DISK 2, THEN PRESS A KEY") and saves on disk 1.
+  1571:     the same with the .d71 images (both sides of each disk: BOOT puts the drive in 1571
+            mode - a 1571 starts as a 1541 on a C64).
   WITH AN REU (disk, CMD HD, SD2IEC, VICE - not the cartridge): LOAD"REU",<device> and RUN
             instead.  The same game, keeping its files in the REU (1700, 1764, 1750 or bigger:
             it measures the REU and fills it; files that don't fit come from the drive): it asks

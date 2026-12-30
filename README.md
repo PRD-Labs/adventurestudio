@@ -13,7 +13,7 @@ Remember the box on the shelf: the cloth map, the thick journal you weren't allo
 ahead in, the first time the screen said **READ JOURNAL ENTRY 12** and the hair stood up on your
 arms? C64 Adventure Studio is a workshop for building that kind of game - a party of six, a
 first-person dungeon, tactical fights on a grid, shops and inns and temples - and compiling it
-into a real Commodore 64 game that loads from a CMD HD, a 1581, a stack of 1541 disks, an
+into a real Commodore 64 game that loads from a CMD HD, a 1581, 1571 or 1541 disks, an
 SD2IEC, an EasyFlash cartridge or VICE.
 
 It is not a remake and not a ROM hack. The engine is new 6502 code; nothing from SSI is needed
@@ -39,8 +39,8 @@ world has its own rules:
 
 You don't need a C64 to start: the studio has its own emulator, a tester's panel that can jump
 the party anywhere, and a checker that tells you which event nobody can reach. When you're ready,
-one compile gives you a 1581 disk, a set of 1541 disks, a CMD HD archive, an REU-accelerated
-start and an EasyFlash cartridge of the same game.
+one compile gives you a 1581 disk, sets of 1571 and 1541 disks, a CMD HD archive, an
+REU-accelerated start and an EasyFlash cartridge of the same game.
 
 The machinery is done. The world is empty. Write the adventure.
 
@@ -91,7 +91,7 @@ start square, as if the party had just stepped onto it (the sample's welcome).
 | Spells & kinds of magic | Spells (damage, heal, sleep / hold, bless, curse, flags and items), the kinds of magic, which classes cast them and their spell slots. |
 | Items | Weapons, armour, shields, keys, food, other things and hidden items; who can use them; value (£ s d) and weight (lb). |
 | Draw art | A pixel editor with the 16 C64 colours: pen, fill, line, box, colour picker, undo, left / right colours. Pictures (88 x 88), wall sets (a wall and a door, 88 x 88), backdrops (88 x 88), overworld tiles (16 x 16, with *party can't walk here*; tile 45 is the party's marker), combat icons (24 x 24, black is see-through) and the font. Import any PNG (it is snapped to the C64 palette) or export to PNG. The right panel shows how it will look on the C64, cell by cell. |
-| Compile game | Builds the game: a `.d81` disk image, `.d64` images for 1541 disks, a zip of PRG files and a folder of the same files. Problems are listed in plain words (an unknown monster in a script, a map that is too full ...). |
+| Compile game | Builds the game: a `.d81` disk image, `.d71` and `.d64` images for 1571 and 1541 disks, a zip of PRG files and a folder of the same files - each on its own, so one that fails doesn't stop the rest. Problems are listed in plain words (an unknown monster in a script, a map that is too full ...). |
 | Test play | Runs the compiled game in the studio's built-in C64 emulator, with a tester's panel (below). *Play from here* in the map editor starts a new game on the selected square. |
 
 ## Saving
@@ -1129,6 +1129,24 @@ need two. *From 1581 disks* on the compile screen test-plays the set, with a but
 disk. If an adventure can't be put on disks at all, the compile log says why, and the ARC,
 the folder and the cartridge are still written.
 
+### Each release on its own
+
+One compile makes every release: the folder of files, the zip, the CMD HD ARC, the .d81 (or a
+set), the 1571 and 1541 disk sets and, from *Compile EasyFlash cartridge*, the .crt. Each one is
+made separately. If one can't be made, the compile log says which and why (NOT MADE - 1541 disks:
+...), nothing half-made is left behind (not even disk 1 of a set whose disk 2 failed), and every
+other release is still made. Only a game that doesn't compile at all stops everything. A set of
+disks even starts without the REU start: BOOT then runs GAME itself.
+
+### On 1571 disks
+
+The 1571 set (`NAME.d71`, or `NAME_1.d71` ...) uses both sides of each disk: 1,328 blocks a
+disk, twice a 1541's, so a big adventure needs about half as many disks. It works exactly like the
+1541 set below, with `LOAD"*",8` and `RUN`. On a C64 a 1571 starts up as a 1541 and reads only
+the first side. So BOOT sits on that side and sends the drive `U0>M1`, which switches it to both
+sides, before anything else loads. A C128 in 64 mode is the same. *From 1571 disks* on the compile
+screen test-plays the set.
+
 ### On 1541 disks
 
 The build also puts the game on **1541 disks**: `NAME.d64`, or `NAME_1.d64`, `NAME_2.d64` ...
@@ -1167,7 +1185,7 @@ larger REU holds even an eight-disk set. If it doesn't all fit, the files that d
 their disks as usual.
 
 An SD2IEC with a swap list, a 1571, an Ultimate or a Pi1541 all take the same images. *From
-1541 disks* on the compile screen test-plays the set in the studio, with a button for each disk
+1541 disks* (the compile screen's test play) plays the set in the studio, with a button for each disk
 to swap them yourself. Limits: 8 disks, 100 maps. Eight 1541 disks hold more than one 1581,
 and an adventure too big for one 1581 becomes a set of 1581 disks too (above).
 
@@ -1260,7 +1278,7 @@ without a display, so expect some rough edges in layout.
     advstudio/engine/*.s       the C64 engine (6502 assembly)
     advstudio/asm6502.py       the assembler (long branches made automatically)
     advstudio/c64emu.py        the test emulator
-    advstudio/d81.py           1581 disk images            advstudio/d64.py  1541 disk images
+    advstudio/d81.py           1581 disk images            advstudio/d64.py  1541 and 1571 disk images
     advstudio/engine/boot1541.s   the 1541 start (BOOT): asks for the disk a file is on
     advstudio/assets.py        the starter art (drawn by code)   advstudio/sample.py  the sample adventure
     advstudio/cartart.py       art from Gold Box cartridges      advstudio/goldbox/   cartridge / FRUA reader

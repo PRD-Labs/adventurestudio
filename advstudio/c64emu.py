@@ -468,6 +468,9 @@ class C64:
     def _dos(self, n):
         """A command to a drive (channel 15): S scratch, CD (a CMD drive's directories)."""
         u = n.upper()
+        if u.startswith("U0>M"):                   # (a 1571: one side or both)
+            self.log.append("DRIVE %s" % n)
+            return b"00, OK,00,00\r"
         if u.startswith("S0:") or u.startswith("S:"):
             for pat in n.split(":", 1)[1].split(","):
                 d = self._here()

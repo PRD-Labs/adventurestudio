@@ -1194,60 +1194,95 @@ class Builder:
         return prg(0xC000, bytes(d))
 
     def write(self, out_dir):
+        """Every release from the compiled files: the folder, the .d81 (or a set), the zip, the
+        CMD HD ARC, the 1541 and 1571 disk sets, and the EasyFlash's fit.  Each is made on its
+        own: one that fails is reported (result["failed"]) and the others are still made."""
         files = self.build() if not self.files else self.files
         files = dict(files)
-        files["REU"] = self.reu_boot()                 # (the disk and the ARC: not the cartridge)
-        files["RESTART"] = self.restart_prg()
-        files["TAVXFER"] = self.tavxfer()
-        disk = os.path.join(out_dir, "disk")
-        os.makedirs(disk, exist_ok=True)
-        for f in os.listdir(disk):
-            os.remove(os.path.join(disk, f))
-        for name, data in files.items():
-            open(os.path.join(disk, name), "wb").write(data)
+        failed = {}
         title = self.pr.doc.get("title", "ADVENTURE")
         base = re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_") or "adventure"
-        order = ["GAME", "REU"] + sorted(k for k in files if k not in ("GAME", "REU"))
-        try:
-            d81s = self.write_1581(out_dir, files, base, title)
-        except BuildError as ex:                    # (the other builds are fine without it)
-            d81s = []
-            self.log("NO 1581 DISK: " + "; ".join(ex.problems))
-        d81 = d81s[0] if d81s else None
-        z = os.path.join(out_dir, base + "_files.zip")
-        with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
-            for k in order:
-                zf.writestr(k.lower() + ".prg", files[k])
-        # the CMD HD package: an ARC 2.50 archive that unpacks into its own directory
+
+        def attempt(what, fn, default=None):
+            try:
+                return fn()
+            except BuildError as ex:
+                failed[what] = "; ".join(ex.problems)
+            except Exception as ex:                     # (a fault in the studio: still only this one)
+                failed[what] = "%s: %s" % (type(ex).__name__, ex)
+            self.log("NO %s: %s" % (what.upper(), failed[what]))
+            return default
+
+        # last time's releases go first, so one that fails now leaves nothing old behind
+        os.makedirs(out_dir, exist_ok=True)
+        for f in os.listdir(out_dir):
+            if f.lower().endswith((".d64", ".d71", ".d81", ".arc")) or f in ("XFER", base + "_files.zip"):
+                os.remove(os.path.join(out_dir, f))
+        for d in ("disk1541", "disk1571", "disk1581"):
+            if os.path.isdir(os.path.join(out_dir, d)):
+                shutil.rmtree(os.path.join(out_dir, d))
+        self.disk1541_folders, self.disk1571_folders, self.disk1581_folders = [], [], []
+        # the programs beside the game (each on its own as well)
+        for k, fn in (("REU", self.reu_boot), ("RESTART", self.restart_prg), ("TAVXFER", self.tavxfer)):
+            v = attempt(k + " program", fn)
+            if v is not None:
+                files[k] = v
+        order = (["GAME"] + (["REU"] if "REU" in files else []) +
+                 sorted(k for k in files if k not in ("GAME", "REU")))
+
+        def folder_():
+            disk = os.path.join(out_dir, "disk")
+            os.makedirs(disk, exist_ok=True)
+            for f in os.listdir(disk):
+                os.remove(os.path.join(disk, f))
+            for name, data in files.items():
+                open(os.path.join(disk, name), "wb").write(data)
+            return disk
+        disk = attempt("folder of files", folder_)
+
+        d81s = attempt("1581 disk", lambda: self.write_1581(out_dir, files, base, title), [])
+
+        def zip_():
+            z = os.path.join(out_dir, base + "_files.zip")
+            with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+                for k in order:
+                    zf.writestr(k.lower() + ".prg", files[k])
+            return z
+        z = attempt("zip", zip_)
+
         from . import arc250
         folder = arc250.petscii_name(title)
-        arcname = (re.sub(r"[^A-Za-z0-9]+", "", title).upper() or "GAME")[:12]      # + ".ARC": a 16-letter CBM name
-        arc = os.path.join(out_dir, arcname + ".ARC")
-        for f in os.listdir(out_dir):
-            if f.upper().endswith(".ARC"):
-                os.remove(os.path.join(out_dir, f))
-        xf = self._tool_prg(open(os.path.join(os.path.dirname(ENGINE), "tools", "xfer.s")).read(), "xfer.s")
-        open(arc, "wb").write(arc250.make_archive([(k, files[k]) for k in order] + [("XFER", xf)], folder))
-        open(os.path.join(out_dir, "XFER"), "wb").write(xf)     # (for CMD drives: in the ARC)
+
+        def arc_():                     # the CMD HD package: an ARC 2.50 archive that unpacks into its own directory
+            arcname = (re.sub(r"[^A-Za-z0-9]+", "", title).upper() or "GAME")[:12]   # + ".ARC": a 16-letter CBM name
+            arc = os.path.join(out_dir, arcname + ".ARC")
+            xf = self._tool_prg(open(os.path.join(os.path.dirname(ENGINE), "tools", "xfer.s")).read(), "xfer.s")
+            data = arc250.make_archive([(k, files[k]) for k in order] + [("XFER", xf)], folder)
+            open(arc, "wb").write(data)                        # (written only once it's all made)
+            open(os.path.join(out_dir, "XFER"), "wb").write(xf)     # (for CMD drives: in the ARC)
+            return arc
+        arc = attempt("CMD HD archive", arc_)
         size = sum(len(v) for v in files.values())
-        self.log("%d files, %d KB; disk image %s" % (len(files), size // 1024, d81))
-        try:
-            d64s = self.write_1541(out_dir, files, base, title)
-        except BuildError as ex:                    # (the other builds are fine without it)
-            d64s = []
-            self.disk1541_folders = []
-            self.log("NO 1541 DISKS: " + "; ".join(ex.problems))
-        from . import easyflash as EF
-        used, cap, n, nmax = EF.fit(files)
-        ef_note = "EasyFlash: %d KB of %d KB (%d%%), %d of %d files" % (used // 1024, cap // 1024,
-                                                                         100 * used // cap, n, nmax)
-        if used > cap or n > nmax:
-            ef_note = "TOO BIG FOR AN EASYFLASH: " + ef_note
-        elif used > cap * 9 // 10:
-            ef_note = "NEARLY FULL - " + ef_note
-        return {"disk": disk, "d81": d81, "d81s": d81s, "disks1581": self.disk1581_folders,
-                "d64": d64s, "disks1541": self.disk1541_folders, "zip": z, "arc": arc, "folder": folder, "files": len(files),
-                "bytes": size, "easyflash": ef_note, "ef_fits": used <= cap and n <= nmax}
+        self.log("%d files, %d KB" % (len(files), size // 1024))
+        d64s = attempt("1541 disks", lambda: self.write_set(out_dir, files, base, title, "1541"), [])
+        d71s = attempt("1571 disks", lambda: self.write_set(out_dir, files, base, title, "1571"), [])
+
+        def ef_():
+            from . import easyflash as EF
+            used, cap, n, nmax = EF.fit(files)
+            note = "EasyFlash: %d KB of %d KB (%d%%), %d of %d files" % (used // 1024, cap // 1024,
+                                                                       100 * used // cap, n, nmax)
+            if used > cap or n > nmax:
+                note = "TOO BIG FOR AN EASYFLASH: " + note
+            elif used > cap * 9 // 10:
+                note = "NEARLY FULL - " + note
+            return note, used <= cap and n <= nmax
+        ef_note, ef_fits = attempt("EasyFlash check", ef_, ("EasyFlash: not checked", False))
+        return {"disk": disk, "d81": d81s[0] if d81s else None, "d81s": d81s,
+                "disks1581": self.disk1581_folders, "d64": d64s, "disks1541": self.disk1541_folders,
+                "d71": d71s, "disks1571": self.disk1571_folders, "zip": z, "arc": arc, "folder": folder,
+                "files": len(files), "bytes": size, "easyflash": ef_note, "ef_fits": ef_fits,
+                "failed": failed}
 
     # ---------------------------------------------------------------- 1541 disks
     BOOT_ONLY = ("BOOT", "GAME", "SPLASH", "SPLASHB", "REU", "RESTART", "TAVXFER")
@@ -1373,7 +1408,7 @@ class Builder:
             raise BuildError(["the adventure needs %d disks: 8 at most" % len(disks)])
         return [d["names"] for d in disks]
 
-    def boot_1541(self, disks, files):
+    def boot_1541(self, disks, files, m1571=False):
         """BOOT: the 1541 start (engine/boot1541.s) with this set of disks' tables."""
         from .asm6502 import Assembler
         aid = self.pr.adventure_id().upper()
@@ -1394,7 +1429,7 @@ class Builder:
         if nmap:
             src += "        .byte %s\n" % ", ".join(str(mapd.get(i, 1)) for i in range(nmap))
         src += "hook_end:\n        .assert hook_end <= $0800, \"the 1541 start's resident part is too big\"\n"
-        a = Assembler({"NDISK": len(disks), "MNAMEN": len(mname), "NMAP": nmap,
+        a = Assembler({"NDISK": len(disks), "MNAMEN": len(mname), "NMAP": nmap, "M1571": 1 if m1571 else 0,
                        "LASTWALL": self.symbols["lastwall"], "LASTBACK": self.symbols["lastback"]})
         a.assemble_text(src, 0x0801, "boot1541.s")
         mem = a.mem
@@ -1407,20 +1442,27 @@ class Builder:
         """The adventure on a set of disks: base_1.d64 ... (kind "1541") or base_1.d81 ...
         ("1581"), BOOT on disk 1 asking for the others; and a folder of each disk's files
         (disk1541/N, disk1581/N) for an emulator that takes folders.  -> [paths]"""
-        from .d64 import make_d64
+        from .d64 import make_d64, make_d71, CAPACITY71, DIR_ENTRIES as E71
         from .d81 import make_d81, CAPACITY as C81, DIR_ENTRIES as E81
-        ext, make = (".d64", make_d64) if kind == "1541" else (".d81", make_d81)
+        ext, make = {"1541": (".d64", make_d64), "1571": (".d71", make_d71), "1581": (".d81", make_d81)}[kind]
         files = dict(files)
         files.pop("TAVXFER", None)                 # (XFER is for CMD drives)
         files["BOOT"] = b"\x01\x08"                 # (its size: about the same - made below)
-        files["BOOT"] = self.boot_1541([["BOOT"]], files)
+        m71 = kind == "1571"
+        files["BOOT"] = self.boot_1541([["BOOT"]], files, m71)
         if disks is None:
             disks = (self.disks_1541(files) if kind == "1541" else
+                     self.disks_1541(files, getattr(self, "d71_capacity", CAPACITY71), E71) if m71 else
                      self.disks_1541(files, getattr(self, "d81_capacity", C81), E81))
-        files["BOOT"] = self.boot_1541(disks, files)
+        files["BOOT"] = self.boot_1541(disks, files, m71)
         order = [k for d in disks for k in d]
-        files["REU"] = self.reu_boot(order=list(dict.fromkeys(k for k in order if k in self.files)),
-                                     screen_at=0x3C00)
+        try:                                        # (without it, BOOT starts GAME itself)
+            files["REU"] = self.reu_boot(order=list(dict.fromkeys(k for k in order if k in self.files)),
+                                         screen_at=0x3C00)
+        except Exception as ex:
+            files.pop("REU", None)
+            disks = [[k for k in d if k != "REU"] for d in disks]
+            self.log("%s disks without the REU start: %s" % (kind, ex))
         aid = self.pr.adventure_id().upper()
         for p in os.listdir(out_dir):
             if p.lower().endswith(ext):
@@ -1429,24 +1471,32 @@ class Builder:
         if os.path.isdir(fold):
             shutil.rmtree(fold)
         paths, folders = [], []
+        try:
+            self._write_disks(disks, files, aid, title, base, ext, make, fold, paths, folders, kind)
+        except Exception:                           # (half a set is no set: nothing of it is left)
+            for p in paths:
+                if os.path.exists(p):
+                    os.remove(p)
+            if os.path.isdir(fold):
+                shutil.rmtree(fold)
+            raise
+        setattr(self, "disk%s_folders" % kind, folders)
+        return paths
+
+    def _write_disks(self, disks, files, aid, title, base, ext, make, fold, paths, folders, kind):
         for n, names in enumerate(disks, 1):
             mk = "DISK%d-%s" % (n, aid)
             fl = [(k, files[k]) for k in names] + [(mk, prg(0x0400, bytes.fromhex(aid) + bytes([n])))]
             nm = ("%s %d" % (title.upper()[:14].rstrip(), n))[:16] if len(disks) > 1 else title.upper()[:16]
-            path = os.path.join(out_dir, "%s_%d%s" % (base, n, ext) if len(disks) > 1 else base + ext)
-            free = make(path, fl, nm, "A%d" % n)
+            path = os.path.join(os.path.dirname(fold), "%s_%d%s" % (base, n, ext) if len(disks) > 1 else base + ext)
             paths.append(path)
+            free = make(path, fl, nm, "A%d" % n)
             sub = os.path.join(fold, str(n))
             os.makedirs(sub)
             folders.append(sub)
             for k, v in fl:
                 open(os.path.join(sub, k), "wb").write(v)
             self.log("%s disk %d of %d: %d files, %d blocks free" % (kind, n, len(disks), len(fl), free))
-        if kind == "1541":
-            self.disk1541_folders = folders
-        else:
-            self.disk1581_folders = folders
-        return paths
 
     def write_1581(self, out_dir, files, base, title):
         """The .d81: one disk (GAME and REU first, as always) when the files fit with room for
@@ -1456,16 +1506,10 @@ class Builder:
         cap = getattr(self, "d81_capacity", CAPACITY)
         res_b, res_e = self.write_reserve()
         need = sum(blocks(v) for v in files.values())
-        fold = os.path.join(out_dir, "disk1581")
-        if os.path.isdir(fold):
-            shutil.rmtree(fold)
         self.disk1581_folders = []
         if need + res_b <= cap and len(files) + res_e <= DIR_ENTRIES:
-            for p in os.listdir(out_dir):
-                if p.lower().endswith(".d81"):
-                    os.remove(os.path.join(out_dir, p))
             d81 = os.path.join(out_dir, base + ".d81")
-            order = ["GAME", "REU"] + sorted(k for k in files if k not in ("GAME", "REU"))
+            order = ["GAME"] + (["REU"] if "REU" in files else []) + sorted(k for k in files if k not in ("GAME", "REU"))
             make_d81(d81, [(k, files[k]) for k in order], title[:16], "AS")
             return [d81]
         self.log("the adventure (%d blocks, %d files, and room for saved games) is too big for one "

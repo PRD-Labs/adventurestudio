@@ -42,7 +42,20 @@ boot:   lda #$3c                ; ($080d) the KERNAL's screen to $3c00 (bank 0, 
         jsr CHROUT
         inx
         bne @t
-@cp:    lda #<boot_end          ; the resident part to $0400
+@cp:    lda #M1571              ; a set of 1571 disks: the drive into double-sided mode
+        beq @rp                 ; (a 1571 starts as a 1541 on a C64, reading one side)
+        lda #5
+        ldx #<t_m1
+        ldy #>t_m1
+        jsr SETNAM
+        lda #15
+        ldx $ba
+        ldy #15
+        jsr SETLFS
+        jsr $ffc0               ; OPEN (the KERNAL's own: the resident part isn't in yet)
+        lda #15
+        jsr $ffc3               ; CLOSE
+@rp:    lda #<boot_end          ; the resident part to $0400
         sta $fb
         lda #>boot_end
         sta $fc
@@ -84,6 +97,7 @@ boot:   lda #$3c                ; ($080d) the KERNAL's screen to $3c00 (bank 0, 
         sta $031b
         cli
         jmp chain
+t_m1:   .text "U0>M1"
 t_boot: .byte 147
         .text "DISK 1 OF "
         .byte NDISK+$30
@@ -369,7 +383,16 @@ chain:  lda #1
         jsr SETNAM
         lda #0
         jsr $ffd5
+        bcs @game
         jmp $080d
+@game:  lda #4                  ; (no REU program on the disk: the game itself, as GAME)
+        ldx #<n_game
+        ldy #>n_game
+        jsr SETNAM
+        lda #0
+        jsr $ffd5
+        jmp $0810
+n_game: .text "GAME"
 n_reu:  .text "REU"
 
 pmsg:   .scr " INSERT DISK "
