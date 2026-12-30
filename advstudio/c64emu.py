@@ -45,9 +45,11 @@ class C64:
               0xFFD8: "SAVE", 0xFFE4: "GETIN", 0xFFB7: "READST", 0xFFE7: "CLALL", 0xFFDE: "RDTIM"}
 
     def __init__(self, disk_dir, seed=1):
-        # a real C64 switches on with its RAM in stripes of $00 and $ff (as VICE does), not 0:
-        # the game must not count on memory it hasn't written
-        self.ram = bytearray(b"\0\0\xff\xff\xff\xff\0\0" * 8192)
+        # a real C64 switches on with whatever its RAM happens to hold: random here, so the game
+        # can never count on memory it hasn't written (C64EMU_RAMSEED=n repeats one start-up)
+        rs = os.environ.get("C64EMU_RAMSEED") or str(random.SystemRandom().randrange(1 << 30))
+        self.ram_seed = rs
+        self.ram = bytearray(65536) if rs == "zero" else bytearray(random.Random(int(rs)).randbytes(65536))
         self.io = bytearray(4096)
         self.color = bytearray(1024)
         self.ram[0] = 0x2F
@@ -87,6 +89,7 @@ class C64:
     def boot_easyflash(self, coldstart):
         """Start the cartridge at its CBM80 entry, as the KERNAL would after a reset (the
         KERNAL's set-up routines are not emulated: they return at once)."""
+        self.kernal_ram(0)
         for a in (0xFDA3, 0xFD50, 0xFD15, 0xFF5B):
             self.ram[a] = 0x60
         self.ef_ctrl, self.ef_bank = 6, 0
@@ -220,8 +223,18 @@ class C64:
         self.ram[0xFFFF] = 0
         return self.run(max_steps)
 
+    def kernal_ram(self, device):
+        """What the KERNAL's start-up (RAMTAS and the rest) leaves in the low memory it owns:
+        everything else keeps its random start-up contents."""
+        self.ram[2:0x400] = bytes(0x3FE)
+        self.ram[0x400:0x800] = bytes([32]) * 0x400
+        self.ram[0x288] = 0x04
+        self.ram[0x314:0x31A] = bytes([0x31, 0xEA, 0x66, 0xFE, 0x47, 0xFE])
+        self.ram[0xBA] = device
+
     def boot(self, prg="GAME"):
         """Load the program like LOAD"GAME",8 and RUN (finds the SYS address in the BASIC line)."""
+        self.kernal_ram(8)
         path = os.path.join(self.disk, prg)
         start, end = self.load_prg(path)
         line = bytes(self.ram[start:start + 40])
