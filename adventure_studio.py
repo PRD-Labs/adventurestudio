@@ -4349,7 +4349,7 @@ class ArtScreen(Screen):
         except Exception as ex:
             self.app.say("can't read %s: %s" % (os.path.basename(p), ex), RED)
             return
-        self.pr.images.clear()
+        self.pr.save()                  # (the imported art goes to the art folders now)
         self.app.changed()
         self.fill()
         self.app.say("%d pictures, %d icons, %d wall sets added" % (len(done["pictures"]), len(done["icons"]),

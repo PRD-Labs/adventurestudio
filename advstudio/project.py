@@ -225,6 +225,8 @@ class Project:
         _wjson(self.p("items.json"), self.items)
         _wjson(self.p("spells.json"), self.spells)
         for rel in list(self.dirty_images):
+            if rel not in self.images:              # (dropped before it was saved)
+                continue
             path = self.p(*rel.split("/"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
             self.images[rel].save(path)
