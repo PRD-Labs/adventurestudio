@@ -379,6 +379,27 @@ def check(pr, build_errors=True):
     for sp in pr.spells:
         if _norm(sp["name"]) not in in_books:
             add(NOTE, "spell %s" % sp["name"], "in no spellbook or scroll: nobody can learn it")
+    # taverns: one name, one kind; written one way; at most 30
+    from .script import tavern_id
+    tline = re.compile(r"^\s*tavern\s+(.+?)(?:\s*[,:]?\s+transfer\s+(out|in\s+and\s+out|out\s+and\s+in|both))?\s*$", re.I)
+    tv = {}
+    for mname in pr.map_names():
+        for e in pr.maps[mname].get("events", []):
+            for line in (e.get("script") or "").split("\n"):
+                m = tline.match(line)
+                if m and tavern_id(m.group(1)):
+                    k = 0 if not m.group(2) else (1 if m.group(2).lower() == "out" else 2)
+                    t = tv.setdefault(tavern_id(m.group(1)), {"kinds": set(), "names": set(), "at": (mname, e.get("id"))})
+                    t["kinds"].add(k)
+                    t["names"].add(m.group(1).strip())
+    for tid, t in tv.items():
+        if len(t["kinds"]) > 1:
+            add(WARNING, "tavern %s" % tid, "its events give it different kinds (plain / transfer out / transfer in "
+                "and out): Edit taverns sets one everywhere", *t["at"])
+        if len(t["names"]) > 1:
+            add(NOTE, "tavern %s" % tid, "written as %s: one tavern" % " / ".join(sorted(t["names"])), *t["at"])
+    if len(tv) > 30:
+        add(WARNING, "taverns", "%d taverns: a loaded game looks in the first 30 for its characters" % len(tv))
     order = {ERROR: 0, WARNING: 1, NOTE: 2}
     out.sort(key=lambda f: order[f.level])
     return out

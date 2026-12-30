@@ -242,7 +242,7 @@ class MainMenu(tk.Frame):
              ("EDIT SPELLS", "spells", True), ("EDIT KINDS OF MAGIC", "magic", True),
              ("EDIT GRAVESTONES", "stones", True), ("EDIT PRICES", "prices", True),
              ("EDIT QUESTS", "quests", True), ("EDIT JOURNAL", "journal", True),
-             ("EDIT TAVERN RUMOURS", "rumours", True),
+             ("EDIT TAVERNS", "taverns", True), ("EDIT TAVERN RUMOURS", "rumours", True),
              ("EDIT SECRET MARKS & CODE WHEEL", "wheel", True),
              ("CHECK ADVENTURE", "check", True),
              ("DRAW ART: WALLS, PICTURES, TILES, ICONS, FONT", "art", True), ("", None, False),
@@ -393,6 +393,9 @@ class MainMenu(tk.Frame):
 
     def do_rumours(self):
         self.app.show(RumourScreen)
+
+    def do_taverns(self):
+        self.app.show(TavernScreen)
 
     def do_wheel(self):
         self.app.show(WheelScreen)
@@ -2243,6 +2246,216 @@ class StonesScreen(Screen):
             self.app.changed()
             for msg in self.ST.check(self.pr.doc):
                 self.app.say("gravestones: " + msg, RED)
+
+
+TAVERN_KINDS = ["plain", "transfer out", "transfer in and out"]
+TAVERN_LINE = re.compile(r"^(\s*)tavern\s+(.+?)(?:\s*[,:]?\s+transfer\s+(out|in\s+and\s+out|out\s+and\s+in|both))?\s*$",
+                         re.I)
+
+
+def find_taverns(pr):
+    """Every tavern line in the adventure's events: {tavern id: {"names": {as written},
+    "places": [(map, event id, event name, x, y, kind)]}} in the order they come, and the start
+    tavern (from the settings) marked."""
+    from advstudio.script import tavern_id
+    out = {}
+    for mname in pr.map_names():
+        for e in pr.maps[mname].get("events", []):
+            for line in (e.get("script") or "").split("\n"):
+                m = TAVERN_LINE.match(line)
+                if not m:
+                    continue
+                tid = tavern_id(m.group(2))
+                if not tid:
+                    continue
+                k = 0 if not m.group(3) else (1 if m.group(3).lower() == "out" else 2)
+                t = out.setdefault(tid, {"names": set(), "places": [], "start": False})
+                t["names"].add(m.group(2).strip())
+                t["places"].append((mname, e.get("id"), e.get("name", ""), e.get("x", 0), e.get("y", 0), k))
+    st = (pr.doc.get("start", {}) or {}).get("tavern") or ""
+    if st.strip():
+        tid = tavern_id(st)
+        t = out.setdefault(tid, {"names": set(), "places": [], "start": False})
+        t["names"].add(st.strip())
+        t["start"] = True
+    return out
+
+
+class TavernScreen(Screen):
+    """Every tavern in the adventure: where its events are, its kind (plain, transfer out, transfer
+    in and out), renaming it or changing its kind everywhere at once, and going to its events.
+    A tavern is a line in an event's script; the same name in two events is the same tavern."""
+    title = "Taverns"
+
+    def __init__(self, parent, app):
+        super().__init__(parent, app)
+        body = tk.Frame(self, bg=BG)
+        body.pack(fill="both", expand=True)
+        left = boxed(body, "Taverns")
+        left.pack(side="left", fill="y", padx=6, pady=4)
+        self.lb = listbox(left, width=40, height=16)
+        self.lb.pack(padx=6, pady=4)
+        on_select(self.lb, self.pick)
+        self.count = label(left, "", fg=GREY, font=FONT_S, justify="left", wraplength=330)
+        self.count.pack(anchor="w", padx=6)
+        right = tk.Frame(body, bg=BG)
+        right.pack(side="left", fill="both", expand=True, padx=6, pady=4)
+        box = boxed(right, "This tavern")
+        box.pack(fill="x")
+        r = tk.Frame(box, bg=BG)
+        r.pack(anchor="w", padx=6, pady=4)
+        label(r, "Name", font=FONT_S).pack(side="left")
+        self.name = tk.StringVar()
+        entry(r, self.name, 24).pack(side="left", padx=4)
+        button(r, "Rename everywhere", self.rename).pack(side="left", padx=4)
+        r = tk.Frame(box, bg=BG)
+        r.pack(anchor="w", padx=6, pady=4)
+        label(r, "Kind", font=FONT_S).pack(side="left")
+        self.kind = tk.StringVar(value="plain")
+        combo(r, TAVERN_KINDS, self.kind, 18).pack(side="left", padx=4)
+        button(r, "Set everywhere", self.set_kind).pack(side="left", padx=4)
+        label(box, "PLAIN: ONLY THIS ADVENTURE'S CHARACTERS.  TRANSFER OUT: THOSE LEFT HERE MAY GO ON TO ANOTHER "
+                   "ADVENTURE.\nTRANSFER IN AND OUT: AND TRAVELLERS FROM OTHER ADVENTURES ARRIVE HERE "
+                   "(TOOLS/TAVERN_TRANSFER.PY MOVES THEM).", fg=GREY, font=FONT_S, justify="left").pack(
+            anchor="w", padx=6, pady=(0, 4))
+        pb = boxed(right, "Its events (a tavern is a line in an event: tavern NAME [transfer ...])")
+        pb.pack(fill="both", expand=True, pady=6)
+        self.plb = listbox(pb, width=70, height=8)
+        self.plb.pack(padx=6, pady=4)
+        r = tk.Frame(pb, bg=BG)
+        r.pack(anchor="w", padx=6)
+        button(r, "Go to the event", self.go).pack(side="left", padx=2)
+        label(r, "  A NEW TAVERN: IN EDIT MAPS, AN EVENT AND INSERT -> TAVERN.", fg=GREY,
+              font=FONT_S).pack(side="left")
+        self.msg = label(right, "", fg=GREY, font=FONT_S, justify="left", wraplength=640)
+        self.msg.pack(anchor="w", padx=6)
+        self.cur = None
+        self.fill()
+
+    def fill(self, keep=None):
+        self.tv = find_taverns(self.pr)
+        self.ids = list(self.tv)
+        self.lb.delete(0, "end")
+        problems = 0
+        for tid in self.ids:
+            t = self.tv[tid]
+            kinds = {p[5] for p in t["places"]}
+            bad = len(kinds) > 1 or len(t["names"]) > 1
+            problems += bad
+            kind = TAVERN_KINDS[kinds.pop()] if len(kinds) == 1 else ("MIXED KINDS" if kinds else "-")
+            tag = "  (START)" if t["start"] else ""
+            self.lb.insert("end", "%-16s %-19s %d%s" % (tid, kind, len(t["places"]), tag))
+            if bad:
+                try:
+                    self.lb.itemconfig("end", fg=RED)
+                except Exception:
+                    pass
+        n = len(self.ids)
+        self.count.config(text="%d TAVERN%s%s%s" % (n, "" if n == 1 else "S",
+                                                    "  - THE GAME FINDS 30 AT MOST" if n > 30 else "",
+                                                    "\n%d IN RED: ONE NAME WITH TWO KINDS, OR WRITTEN TWO WAYS" % problems
+                                                    if problems else ""),
+                          fg=RED if n > 30 or problems else GREY)
+        if keep in self.ids:
+            i = self.ids.index(keep)
+            self.lb.selection_set(i)
+            self.cur = keep
+            self.show()
+        else:
+            self.cur = None
+            self.show()
+
+    def pick(self):
+        sel = self.lb.curselection()
+        if sel:
+            self.cur = self.ids[sel[0]]
+            self.show()
+
+    def show(self):
+        self.plb.delete(0, "end")
+        if self.cur is None:
+            self.name.set("")
+            self.msg.config(text="")
+            return
+        t = self.tv[self.cur]
+        self.name.set(sorted(t["names"])[0] if t["names"] else self.cur)
+        kinds = [p[5] for p in t["places"]]
+        self.kind.set(TAVERN_KINDS[max(set(kinds), key=kinds.count)] if kinds else "plain")
+        for mname, eid, ename, x, y, k in t["places"]:
+            self.plb.insert("end", "%-14s %2d,%-2d  %-22s %s" % (mname[:14], x, y, ename[:22], TAVERN_KINDS[k]))
+        notes = []
+        if len(t["names"]) > 1:
+            notes.append("WRITTEN AS " + " / ".join(sorted(t["names"])) + " - THE SAME TAVERN (ITS FILES ARE T%s0-9)."
+                         % self.cur)
+        if len(set(kinds)) > 1:
+            notes.append("ITS EVENTS GIVE IT DIFFERENT KINDS: SET ONE EVERYWHERE.")
+        if t["start"]:
+            notes.append("A NEW GAME STARTS HERE (ADVENTURE SETTINGS).")
+        if not t["places"]:
+            notes.append("NO EVENT OPENS IT: ONLY THE START OF A NEW GAME.")
+        self.msg.config(text="\n".join(notes), fg=RED if len(t["names"]) > 1 or len(set(kinds)) > 1 else GREY)
+
+    def _rewrite(self, fn):
+        """Run fn(indent, name as written, kind) -> new line over this tavern's lines everywhere."""
+        from advstudio.script import tavern_id
+        changed = 0
+        for m in self.pr.maps.values():
+            for e in m.get("events", []):
+                lines = (e.get("script") or "").split("\n")
+                for i, line in enumerate(lines):
+                    mm = TAVERN_LINE.match(line)
+                    if mm and tavern_id(mm.group(2)) == self.cur:
+                        k = 0 if not mm.group(3) else (1 if mm.group(3).lower() == "out" else 2)
+                        new = fn(mm.group(1), mm.group(2).strip(), k)
+                        if new != line:
+                            lines[i] = new
+                            changed += 1
+                e["script"] = "\n".join(lines)
+        return changed
+
+    @staticmethod
+    def _line(indent, name, k):
+        return indent + "tavern " + name + ("" if k == 0 else " transfer " + TAVERN_KINDS[k].split(" ", 1)[1])
+
+    def rename(self):
+        from advstudio.script import tavern_id
+        if self.cur is None:
+            return
+        new = self.name.get().strip()
+        nid = tavern_id(new)
+        if not nid:
+            self.app.say("a tavern's name: letters A-Z, 0-9 and spaces", RED)
+            return
+        if nid != self.cur and nid in self.tv:
+            if not messagebox.askyesno(APP, "There is already a tavern %s. Make the two one tavern?" % nid):
+                return
+        n = self._rewrite(lambda ind, name, k: self._line(ind, new, k))
+        st = self.pr.doc.get("start", {}) or {}
+        if st.get("tavern") and tavern_id(st["tavern"]) == self.cur:
+            st["tavern"] = new
+            n += 1
+        if n:
+            self.app.changed()
+        self.app.say("renamed in %d place%s" % (n, "" if n == 1 else "s"), GREEN)
+        self.fill(keep=nid)
+
+    def set_kind(self):
+        if self.cur is None:
+            return
+        k = TAVERN_KINDS.index(self.kind.get()) if self.kind.get() in TAVERN_KINDS else 0
+        n = self._rewrite(lambda ind, name, _k: self._line(ind, name, k))
+        if n:
+            self.app.changed()
+        self.app.say("%s: %s in %d event%s" % (self.cur, TAVERN_KINDS[k], n, "" if n == 1 else "s"), GREEN)
+        self.fill(keep=self.cur)
+
+    def go(self):
+        sel = self.plb.curselection()
+        if self.cur is None or not sel:
+            return
+        mname, eid = self.tv[self.cur]["places"][sel[0]][:2]
+        self.app.show(MapScreen)
+        self.app.screen.goto(mname, eid)
 
 
 class RumourScreen(Screen):

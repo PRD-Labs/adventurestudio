@@ -451,6 +451,14 @@ A script line `tavern The Green Dragon` (*Insert -> Tavern*) opens a tavern:
   items, spells and kinds of magic**. Up to ten wait in each tavern.
 * **J - join**: one of them comes back into the party (6 at most). Their file is removed.
 
+**Edit taverns** (main menu) lists every tavern in the adventure - its kind, how many events
+open it, which one a new game starts in - and for each: its events (map, square, event; *Go to
+the event* opens it), **Rename everywhere** (every tavern line, and the start tavern), and
+**Set everywhere** for its kind. A tavern in red has two kinds in different events, or is
+written two ways (*The Red Lion* / *Red Lion* - the same tavern); *Check adventure* warns about
+those too, and about more than 30 taverns. A new tavern is still a line in an event (*Insert ->
+Tavern*).
+
 **Transfer taverns.** An ordinary tavern only takes back the adventure's own characters (each
 adventure has a mark of its own, made once, written into every character left in its taverns).
 Two kinds of tavern let characters travel between adventures:
