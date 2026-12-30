@@ -10,6 +10,7 @@ RDTIM   = $ffde
         * = $c7d0
         jmp spl_show            ; $c7d0
         jmp spl_hold            ; $c7d3
+        jmp spl_boot            ; $c7d6
 spl_on:   .byte 1               ; 0: no splash
 spl_bg:   .byte 0               ; the background colour
 spl_time: .word 180             ; how long it stays at least (jiffies)
@@ -88,5 +89,40 @@ spl_hold:
         sta $c6
 @go:    jmp init_screen
 @r:     rts
+; the rest of the start-up (from main.s's start: here, as it runs only once)
+spl_boot:
+        lda #TXT_TOP
+        sta txtop
+        lda #TXT_BOT
+        sta txbot
+        lda #255
+        sta lastwall
+        sta lastback
+        ; the parts of the game that stay in memory
+        jsr ldfix
+        .word n_game2, engine2
+        jsr ldfix
+        .word n_game3, engine3
+        jsr ldfix
+        .word n_game4, engine4
+        jsr ldfix
+        .word n_game5, engine5
+        jsr ldfix
+        .word n_spells, SPHEAD
+        jsr ldfix
+        .word n_game6, engine6
+        jsr ldfix
+        .word n_game7, engine9
+        jsr spx_init
+        jsr ldfix
+        .word n_font, CHARSET
+        jsr defchars
+        jsr mcfont
+        jsr ldfix
+        .word n_items, ITEMTAB
+        jsr spl_hold            ; (its time up, or a key: the game's screen; before TILES, at $f800)
+        jsr ldfix
+        .word n_tiles, TILEB
+        jmp title
 spl_end:
         .assert spl_end <= $cb00, "the splash code is too big"

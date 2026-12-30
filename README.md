@@ -941,6 +941,14 @@ over the party, and the key lines at the bottom (WASD:MOVE ...). Both are cyan t
 either can be white, red, cyan, purple, green, blue or yellow (the screen's text is multicolour,
 which only the first eight colours can be). The place name and the highlighted keys stay yellow.
 
+### Missing files and the drive's light
+
+The game often asks the drive for files that may not be there yet - a tavern's characters, the
+graveyard, a saved game - and a drive answers "file not found" by flashing its light, which can
+look like trouble to a player. With **Drive light after a missing file: clear it** (in *Adventure
+settings*; the default) the game reads the drive's error channel straight away after any file
+it couldn't load or save, and the light stops. *Leave it* compiles the game without that.
+
 ### EasyFlash cartridge
 
 *Compile EasyFlash cartridge* writes **NAME.crt**: the same game in the cartridge's 1 MB of

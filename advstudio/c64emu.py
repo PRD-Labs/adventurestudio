@@ -43,7 +43,8 @@ class C64:
     KERNAL = {0xFFBA: "SETLFS", 0xFFBD: "SETNAM", 0xFFC0: "OPEN", 0xFFC3: "CLOSE", 0xFFC6: "CHKIN",
               0xFFC9: "CHKOUT", 0xFFCC: "CLRCHN", 0xFFCF: "CHRIN", 0xFFD2: "CHROUT", 0xFFD5: "LOAD",
               0xFFD8: "SAVE", 0xFFE4: "GETIN", 0xFFB7: "READST", 0xFFE7: "CLALL", 0xFFDE: "RDTIM",
-              0xFFB1: "LISTEN", 0xFF93: "SECOND", 0xFFAE: "UNLSN"}
+              0xFFB1: "LISTEN", 0xFF93: "SECOND", 0xFFAE: "UNLSN",
+              0xFFB4: "TALK", 0xFF96: "TKSA", 0xFFA5: "ACPTR", 0xFFAB: "UNTLK"}
 
     def __init__(self, disk_dir, seed=1):
         # a real C64 switches on with whatever its RAM happens to hold: random here, so the game
@@ -353,6 +354,13 @@ class C64:
                 self.a = 13
         elif name == "CHROUT":
             pass
+        elif name in ("TALK", "TKSA", "UNTLK"):
+            if name == "TALK":
+                self.ram[0x90] = 0
+                self.log.append("ERROR CHANNEL READ")
+        elif name == "ACPTR":                  # (the error channel: "00, OK,00,00" and its CR)
+            self.a = 13
+            self.ram[0x90] = 0x40
         elif name in ("LISTEN", "SECOND", "UNLSN"):
             # (the cartridge asks whether a drive answers: drive 8, the disk folder, does)
             if name == "LISTEN":

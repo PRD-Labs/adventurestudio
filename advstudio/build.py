@@ -258,6 +258,8 @@ class Builder:
             c = cols.get(key, "cyan")
             c = G.NAMES.index(c) if c in G.NAMES[1:8] else 3      # (multicolour text: colours 1-7)
             game[self.symbols[sym] - 0x0801 + 2] = c
+        # after a file that isn't there: read the drive's error channel (its light stops flashing)
+        game[self.symbols["ec_on"] - 0x0801 + 2] = 1 if pr.doc.get("clear_drive_errors", True) else 0
         self.files["GAME"] = bytes(game)
         fnt = pr.image("art/font.png").convert("RGB")
         try:

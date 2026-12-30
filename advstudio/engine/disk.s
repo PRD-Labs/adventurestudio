@@ -23,7 +23,28 @@ ldf_disk:
         ldx t1
         ldy t2
         jsr LOAD
-        rts
+kerr:   bcc @r                  ; (an error: the drive's error channel read, so its light
+        pha                     ; stops flashing - if the adventure asks for that)
+        jsr errclr
+        pla
+        sec
+@r:     rts
+
+; read the drive's error channel to its end (the message itself isn't needed)
+ec_on:  .byte 1                 ; (the studio: 0 leaves the drive's light flashing)
+errclr: lda ec_on
+        beq @r
+        lda device
+        jsr $ffb4               ; TALK
+        lda #$6f
+        jsr $ff96               ; TKSA: channel 15
+@l:     jsr $ffa5               ; ACPTR
+        ldx $90                 ; (the end, or no answer)
+        bne @u
+        cmp #13
+        bne @l
+@u:     jsr $ffab               ; UNTLK
+@r:     rts
 
 ; ---- calls with their argument written after the JSR (to save room):
 ;   jsr ldfix / .word name, address     fixname + loadfile
@@ -178,7 +199,8 @@ savefile:
         lda #p1
         ldx sf_end
         ldy sf_end+1
-        jmp SAVE
+        jsr SAVE
+        jmp kerr
 
 ; scratch the file fname: "S0:name" to the command channel
 scratch:

@@ -33,6 +33,7 @@ MCFONT  = $4c80         ; the font for the bitmap screen (64 x 8)
 SPLASH  = $c000         ; the boot splash: screen $c000, colours $c3e8, code $c7d0 (SPLASH);
 SPLASH_SHOW = $c7d0     ;   its bitmap at $e000 (SPLASHB) - gone once the game is under way
 SPLASH_HOLD = $c7d3
+SPLASH_BOOT = $c7d6
 TILEB   = $f800         ; overworld tiles and the party sprite (under the KERNAL ROM)
 STATE   = $6000         ; the game state (saved and loaded as one file, 1024 bytes)
 MONTAB  = $6200         ; 64 monsters x 32

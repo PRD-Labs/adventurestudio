@@ -49,39 +49,7 @@ zh_imm = *+1
         jsr ldfix               ; the boot splash (its picture, colours and code: splash.s)
         .word n_splash, SPLASH
         jsr SPLASH_SHOW         ; (on screen while the rest loads)
-        lda #TXT_TOP
-        sta txtop
-        lda #TXT_BOT
-        sta txbot
-        lda #255
-        sta lastwall
-        sta lastback
-        ; the parts of the game that stay in memory
-        jsr ldfix
-        .word n_game2, engine2
-        jsr ldfix
-        .word n_game3, engine3
-        jsr ldfix
-        .word n_game4, engine4
-        jsr ldfix
-        .word n_game5, engine5
-        jsr ldfix
-        .word n_spells, SPHEAD
-        jsr ldfix
-        .word n_game6, engine6
-        jsr ldfix
-        .word n_game7, engine9
-        jsr spx_init
-        jsr ldfix
-        .word n_font, CHARSET
-        jsr defchars
-        jsr mcfont
-        jsr ldfix
-        .word n_items, ITEMTAB
-        jsr SPLASH_HOLD         ; (its time up, or a key: the game's screen; before TILES, at $f800)
-        jsr ldfix
-        .word n_tiles, TILEB
-        jmp title
+        jmp SPLASH_BOOT         ; (the rest of the start-up: in splash.s, gone once it has run)
 
 nmistub:
         rti
