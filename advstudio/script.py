@@ -605,9 +605,10 @@ class Compiler:
         elif kw == "bank":                            # the bank: money changed into notes or coins
             self.emit("bank")
         elif kw == "detect":                          # detect forgeries: then  if result 1  (some found)
-            if not re.match(r"forger(y|ies)$", r, re.I):
-                raise ScriptError(n, "write: detect forgeries")
-            self.emit("detect")
+            m = re.match(r"forger(y|ies)(\s+quietly)?$", r, re.I)
+            if not m:
+                raise ScriptError(n, "write: detect forgeries  (or: detect forgeries quietly)")
+            self.emit("detect", 1 if m.group(2) else 0)
         elif kw == "till":                            # (shops) trade with shop N
             self.emit("till", self.num(r, n, 0, 15))
         elif kw == "trade":                           # (shops) trade buy|sell ITEM for MONEY
@@ -1111,7 +1112,7 @@ check raise dead graveyard with rest feed party fully pass wait teleport go goto
 stop win lose game if else end while from repeat break next not and or choice has chance won fled
 paid passed failed result hungry hour price of best each one quest journal is searched
 someone carries carry more than over lb pounds light answer left right around randomly forward back
-poisoned diseased sick afflicted poison disease up down at least most above below""".split())
+poisoned diseased sick afflicted poison disease up down at least most above below quietly""".split())
 STARTERS = set("""say pause clear picture choose shop set counter give take tavern bank detect till
 trade fight damage heal check raise graveyard rest feed pass wait teleport go goto block stop win lose
 if else end while for repeat break next sub call return turn face push ask rumour rumor tales

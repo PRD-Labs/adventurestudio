@@ -298,6 +298,18 @@ forgeries*). A spell can find them first: a script line `detect forgeries` (then
         say "Some of your notes are false!"
     end
 
+`detect forgeries quietly` only asks: `if result 1` when the party carries forged notes it
+**doesn't know** are false - and nothing is shown or changed, so the party still doesn't know.
+The thieves' guild can know what the party doesn't:
+
+    detect forgeries quietly
+    if result 1
+        say "THE FENCE GLANCES AT YOUR PURSE AND SMIRKS."
+        set flag guild knows our false coin
+    end
+
+Notes the party has found out (a bank, a shop, a plain `detect forgeries`) don't count.
+
 In the game **V** (view) shows a character: money, notes, load and moves. There **I** shows what
 they wear and their pack of 8 things (**T** trade, **R** ready, **D** drop), **P** pools the
 party's money (notes too) with this character, **S** shares the coins out, **N** goes to the next.

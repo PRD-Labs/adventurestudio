@@ -377,13 +377,17 @@ op_notes:                       ; bank notes for the party: kind (0 £1, 1 £5; 
         clc
         rts
 
-op_detect:                      ; forged notes the party has become known -> result 1 if any
+op_detect:                      ; forged notes the party has become known -> result 1 if any;
+        jsr fetch               ; 1 (quietly): only whether it carries any it doesn't know of
+        sta t3
         ldy #0
         sty t2
 @l:     lda S_NOTES+2,y         ; (the six characters' £1 and £5 forgeries)
         ora S_NOTES+3,y
         beq @n
         inc t2
+        lda t3
+        bne @n
         lda S_NOTES+2,y
         clc
         adc S_NOTES+4,y
