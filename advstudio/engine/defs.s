@@ -162,7 +162,7 @@ MP_H    = MAPB+2
 MP_WALL = MAPB+3        ; wall set number
 MP_MON  = MAPB+4        ; address of the map's monster table (32 bytes each)
 MP_CFLR = MAPB+6        ; combat floor icon (255 = the adventure's)
-MP_CWAL = MAPB+7        ; combat wall icon (255 = no walls: open ground with obstacles)
+MP_CWAL = MAPB+7        ; combat wall icon (bit 7: no walls - open ground; $80+n its obstacle figure, $fe none, $ff the adventure's)
 MP_ENC  = MAPB+8        ; random encounter chance per step (percent)
 MP_ENCN = MAPB+9        ; groups (bit 7: the map is pitch black - see isdark)
 MP_ENCT = MAPB+10       ; 4 x (monster, min, max, -)

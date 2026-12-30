@@ -275,7 +275,8 @@ class Builder:
         for n in ([cmb.get("floor", "floor"), cmb.get("obstacle", "rock"), cmb.get("outdoor_floor", "grass")] +
                   [m.get("icon", "") for m in pr.monsters] +
                   [c.get("icon") or c.get("class", "fighter") for c in pr.doc.get("party", [])] +
-                  [m.get("combat_floor", "") for m in pr.maps.values()]):
+                  [m.get("combat_floor", "") for m in pr.maps.values()] +
+                  [m.get("combat_obstacle") or "" for m in pr.maps.values()]):
             if n and n in have and n not in want:
                 want.append(n)
         # floors are not figures: the figures are drawn standing on each floor in use
@@ -865,6 +866,13 @@ class Builder:
         cf = m.get("combat_floor") or (pr.doc.get("combat", {}).get("outdoor_floor", "grass") if not dungeon else "")
         head[6] = self.floor_group.get(m.get("combat_floor") or "", 255)
         head[7] = self.cwall.get(m.get("wallset", "stone"), 255) if dungeon else 255
+        for key, what in (("combat_floor", "combat floor"), ("combat_obstacle", "combat obstacles")):
+            if m.get(key) and m[key] not in self.icons and m[key] not in self.floor_group:
+                self.problem(where, "its %s %r isn't one of the icons" % (what, m[key]))
+        if head[7] == 255 and m.get("combat_obstacle") is not None:
+            # open ground: this map's own obstacles ($80 + the figure; $fe none; $ff the adventure's)
+            ob = m.get("combat_obstacle") or ""
+            head[7] = 0xFE if not ob else (0x80 | self.icons[ob]) if ob in self.icons and self.icons[ob] < 0x7E else 0xFF
         if dungeon and m.get("backdrop"):
             head[47] = self.backs.get((m["backdrop"], m.get("wallset", "stone")), 255)
         evs = m.get("events", [])

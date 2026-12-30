@@ -842,8 +842,11 @@ The engine uses the picture formats of SSI's C64 Gold Box games:
   the floor in front of a wall lies in its shadow, and the figures stand on the floor with a
   shadow at their feet. 24 x 24 pictures with three colours of their own in every 8 x 8 cell.
   In a dungeon the battlefield is the dungeon round the party (4 x 3 squares of the map, walls
-  made from the map's wall set); outdoors it is open ground with rocks. Monsters find their way
-  round walls. These pictures are made from your icons, floors and wall sets when you compile.
+  made from the map's wall set); outdoors it is open ground with a few obstacles. Each map sets
+  its own **Combat floor** and **Combat obstacles** (in the map editor's properties: any icon,
+  none, or the adventure's - *Adventure settings* hold the defaults), so a swamp can fight on
+  mud among dead trees and a cave on stone among boulders. Monsters find their way round walls.
+  These pictures are made from your icons, floors and wall sets when you compile.
 * **Overworld:** 16 x 16 tiles; the party is a multicolour sprite.
 * **Text:** a bold font for exploring and a font made for the bitmap screen in combat.
 

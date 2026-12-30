@@ -566,7 +566,8 @@ class SettingsScreen(Screen):
         self.v["cobst"] = tk.StringVar(value=cbt.get("obstacle", "rock") or "(none)")
         icons = self.pr.list_art("icons")
         for t, k, ch in (("Title picture", "tpic", ["(none)"] + self.pr.list_art("pictures")),
-                         ("Combat floor", "cfloor", icons), ("Combat obstacles", "cobst", ["(none)"] + icons)):
+                         ("Combat floor (maps' default)", "cfloor", icons),
+                         ("Combat obstacles (default)", "cobst", ["(none)"] + icons)):
             label(r3, t, font=FONT_S).pack(side="left", padx=(0, 2))
             combo(r3, ch, self.v[k], 12).pack(side="left", padx=(0, 10))
         # the boot splash: PRD Labs' by default, one of the adventure's own, or none
@@ -3324,6 +3325,18 @@ class MapScreen(Screen):
             entry(g, self.pv["height"], 3).pack(side="left")
             button(g, "Set", self.resize).pack(side="left", padx=2)
             row += 1
+        # this map's fights: the floor they're on, and the obstacles on open ground
+        icons = self.pr.list_art("icons")
+        self.pv["cfloor"] = tk.StringVar(value=m.get("combat_floor") or "(adventure's)")
+        self.pv["cobst"] = tk.StringVar(value=m.get("combat_obstacle") if m.get("combat_obstacle") is not None
+                                        else "(adventure's)")
+        for k, t, ch in (("cfloor", "Combat floor", ["(adventure's)"] + icons),
+                         ("cobst", "Combat obstacles", ["(adventure's)", "(none)"] + icons)):
+            label(f, t, font=FONT_S).grid(row=row, column=0, sticky="w")
+            cb = combo(f, ch, self.pv[k], 10)
+            cb.grid(row=row, column=1, sticky="w")
+            cb.bind("<<ComboboxSelected>>", lambda e: self.commit())
+            row += 1
         enc = m.get("encounters", {"chance": 0, "groups": []})
         self.pv["chance"] = tk.StringVar(value=str(enc.get("chance", 0)))
         label(f, "Random fights %", font=FONT_S).grid(row=row, column=0, sticky="w")
@@ -3659,6 +3672,20 @@ class MapScreen(Screen):
                     if m.get(k) != v:
                         m[k] = v
                         self.app.changed()
+            if pv and "cfloor" in pv:
+                cf = pv["cfloor"].get()
+                cf = "" if cf == "(adventure's)" else cf
+                if (m.get("combat_floor") or "") != cf:
+                    m["combat_floor"] = cf
+                    self.app.changed()
+                co = pv["cobst"].get()
+                co = None if co == "(adventure's)" else ("" if co == "(none)" else co)
+                if m.get("combat_obstacle") != co:
+                    if co is None:
+                        m.pop("combat_obstacle", None)
+                    else:
+                        m["combat_obstacle"] = co
+                    self.app.changed()
             if pv:
                 chance = max(0, min(100, int(pv["chance"].get() or 0)))
                 groups = []

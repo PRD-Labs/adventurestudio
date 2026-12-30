@@ -397,8 +397,18 @@ cb_terrain:
         clc
         adc #2
         sta cb_gp2
-        lda ICONB+2
-        cmp #255
+        lda MP_CWAL             ; the obstacles: open ground's own ($80 + figure, $fe none),
+        cmp #$fe                ; or the adventure's ($ff, and with walls)
+        beq @n0
+        bcs @df
+        cmp #$80
+        bcc @df
+        and #$7f
+        bpl @ob
+@n0:    lda #255
+        bne @nr
+@df:    lda ICONB+2
+@ob:    cmp #255
         beq @nr
         clc
         adc cb_gp2
@@ -406,8 +416,7 @@ cb_terrain:
         lda MP_TYPE
         bne @open
         lda MP_CWAL
-        cmp #255
-        beq @open
+        bmi @open               ; (no walls: open ground)
         sta cb_wall
         jsr cb_walls
         ldx #GW*GH-1            ; room for everybody where the party stands?
