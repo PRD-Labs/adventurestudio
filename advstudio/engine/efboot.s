@@ -195,11 +195,12 @@ LISTEN  = $ffb1
 SECOND  = $ff93
 UNLSN   = $ffae
         * = $a000
-askdev: lda #0
+askdev: lda #8
+        sta $ba
+askmore:lda #0                  ; (back here after RESTART, with the drive it cleared)
         sta $d020
         sta $d021
-        lda #8
-        sta $ba
+        sta rsf
 @show:  ldx #0
 @t:     lda dvtext,x            ; (clear screen, white, the question)
         beq @num
@@ -231,6 +232,11 @@ askdev: lda #0
         beq @key
         cmp #13
         beq @try
+        cmp #'R'                ; R: start from scratch (RESTART, on the cartridge), on this drive
+        bne @k2
+        sta rsf
+        beq @try
+@k2:
         cmp #32
         beq @try
         cmp #43                 ; + / cursor right / cursor down: up one
@@ -278,12 +284,31 @@ askdev: lda #0
         beq @wait
         jmp @show
 @ok:    lda #147
-        jmp CHROUT
+        jsr CHROUT
+        lda rsf
+        bne @rs
+        rts
+@rs:    ldx #6                  ; RESTART to $0801 by the loader, from a few bytes in RAM: the
+@nm:    lda rsname,x            ; loader switches the cartridge, and with it this code, away
+        sta FNAME,x
+        dex
+        bpl @nm
+        lda #7
+        sta FNLEN
+        ldx #rsend-rsrun-1
+@cp:    lda RSIMG,x
+        sta rsrun,x
+        dex
+        bpl @cp
+        jmp rsrun
+rsname: .text "RESTART"
 dvtext: .byte 147, 5, 13, 13
         .text "  SAVED GAMES GO TO DRIVE "
         .byte 0
 dvhelp: .byte 13, 13
         .text "  + OR - TO CHANGE IT, RETURN TO PLAY"
+        .byte 13, 13
+        .text "  R - START FROM SCRATCH"
         .byte 0
 dvnone: .byte 13, 13
         .text "  NO DRIVE ANSWERS TO THAT NUMBER."
@@ -291,7 +316,23 @@ dvnone: .byte 13, 13
         .text "  PRESS A KEY."
         .byte 0
 askend:
-        .assert askend <= $bf00, "the drive question is too big"
+        .assert askend <= RSIMG, "the drive question is too big"
+RSIMG   = $be00                 ; (rsrun as stored: make_crt puts $0334- here)
+rsf     = $02                   ; R pressed
+
+; ---- assembled for $0334 (the tape buffer: nothing there yet), stored at RSIMG ---------------
+        * = $0334
+rsrun:  lda #<$0801
+        ldx #>$0801
+        jsr efload
+        bcs @back
+        jsr $080d               ; (RESTART returns when it is done)
+@back:  lda #0                  ; the drive question again
+        sta EFBANK
+        lda #$07
+        sta EFCTRL
+        jmp askmore
+rsend:
 
 ; ---- bank 0 ROMH: seen at $E000 at power-on (Ultimax) ------------------------------
         * = $ff00

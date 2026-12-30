@@ -58,6 +58,8 @@ def make_crt(files, title, symbols):
             fl[k - 0x8000] = v                     # bank 0 ROML
         elif 0xDF00 <= k < 0xE000:
             fl[LOADER_AT + k - 0xDF00] = v         # the loader, stored in ROML
+        elif 0x0334 <= k < 0x0400:
+            fl[0x2000 + 0x1E00 + k - 0x0334] = v   # RESTART's runner (efboot.s rsrun), at $BE00 in ROMH
         elif 0xA000 <= k < 0xBF00:
             fl[0x2000 + k - 0xA000] = v            # bank 0 ROMH at $A000 in 16K mode (the drive question)
         elif 0xE000 <= k <= 0xFFFF:

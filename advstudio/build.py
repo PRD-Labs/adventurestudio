@@ -1012,7 +1012,7 @@ class Builder:
         """Text for the helper programs' .text: capitals, no quotes."""
         return re.sub(r"[^A-Z0-9 .,!?:;()/-]", "", (t or "").upper())
 
-    def restart_prg(self):
+    def restart_prg(self, cart=False):
         """RESTART (the disk and the ARC): clears what the player picks of what this adventure
         keeps on its drive between plays (tools/restart.s), and none of other adventures'."""
         from .asm6502 import Assembler
@@ -1028,6 +1028,7 @@ class Builder:
         for t in tavs:
             src += '        .text "%s"\n        .byte 0\n' % t
         src += ("winn:   .text \"%s\"\n        .byte 0\n" % w) if w else "winn:   .byte 0\n"
+        src += "oncart: .byte %d\n" % (1 if cart else 0)
         return self._tool_prg(src, "restart.s")
 
     @staticmethod
@@ -1102,6 +1103,8 @@ class Builder:
         from . import easyflash as EF
         files = self.build() if not self.files else self.files
         title = self.pr.doc.get("title", "ADVENTURE")
+        files = dict(files)
+        files["RESTART"] = self.restart_prg(cart=True)      # (R at the drive question)
         crt, info = EF.make_crt(files, title, self.symbols)
         base = re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_") or "adventure"
         os.makedirs(out_dir, exist_ok=True)

@@ -515,8 +515,9 @@ the files) has **RESTART**: `LOAD"RESTART",<device>` and `RUN` asks about each -
 games? the graveyard? the pawnbrokers' shelves? the characters waiting in taverns? the heroes who
 won, in the win tavern?* - then once more (*they cannot be brought back*), and scratches what was
 picked, of this adventure only: other adventures' saves and characters on the same disk stay,
-and so do characters that came from other adventures. For an EasyFlash game, copy RESTART to
-the save disk and run it there.
+and so do characters that came from other adventures. On an EasyFlash, RESTART is on the
+cartridge: press **R** at the power-on drive question and it clears the drive shown there, then
+comes back to the question.
 
 ### The graveyard plane
 
@@ -1004,7 +1005,7 @@ it couldn't load or save, and the light stops. *Leave it* compiles the game with
 *Compile EasyFlash cartridge* writes **NAME.crt**: the same game in the cartridge's 1 MB of
 flash (write it with EasyProg). It starts at power-on by asking which drive the saved games go
 to - 8 unless the player picks another (+ and - change it, 8-30; RETURN plays, after checking a
-drive answers to that number). Saves, the tavern's characters and the graveyard go there: the
+drive answers to that number; R starts from scratch on that drive - see *RESTART*). Saves, the tavern's characters and the graveyard go there: the
 cartridge looks for every file in flash first and asks that drive only for what it hasn't got.
 (The disk, CMD HD and REU versions save to the drive the game was started from.)
 

@@ -56,7 +56,8 @@ start:  lda #<t_head
         bne @sure
         lda #<t_none
         ldy #>t_none
-        jmp prt
+        jsr prt
+        jmp @end
 @sure:  lda #<t_sure            ; (nothing can bring them back)
         ldy #>t_sure
         jsr prt
@@ -64,7 +65,8 @@ start:  lda #<t_head
         bcs @go
         lda #<t_none
         ldy #>t_none
-        jmp prt
+        jsr prt
+        jmp @end
 @go:    lda want
         beq @g
         lda #'S'
@@ -130,7 +132,20 @@ start:  lda #<t_head
         jsr tavern
 @done:  lda #<t_done
         ldy #>t_done
+        jsr prt
+        lda oncart
+        bne @key
+        lda #<t_load
+        ldy #>t_load
         jmp prt
+@end:   lda oncart
+        beq @r
+@key:   lda #<t_key             ; (the cartridge's: back to its drive question)
+        ldy #>t_key
+        jsr prt
+@k:     jsr GETIN
+        beq @k
+@r:     rts
 
 ; nbuf = "S0:" + A (+ the id: scr), scrgo sends it with A after it (0: nothing)
 scr:    jsr scr0
@@ -235,11 +250,15 @@ t_none: .byte 13
 t_done: .byte 13
         .text "DONE. CHARACTERS OF OTHER ADVENTURES"
         .byte 13
-        .text "ARE STILL THERE. LOAD "
+        .text "ARE STILL THERE."
+        .byte 13, 0
+t_load: .text "LOAD "
         .byte 34
         .text "GAME"
         .byte 34
         .text " TO PLAY."
+        .byte 13, 0
+t_key:  .text "PRESS A KEY."
         .byte 13, 0
 t_s0:   .text "S0:"
         .byte 0
