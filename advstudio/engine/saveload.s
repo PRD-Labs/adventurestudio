@@ -1,6 +1,7 @@
 ; ---- saved games (part of the tavern overlay) ------------------------------------
-; Two saved games: SAVE1 / SAVE2 (the state), with I (the items) and S (the spells and kinds
-; of magic).  A character is told apart by their name and 2 random bytes (S_UIDLO/HI), so when
+; Two saved games for each adventure: S<id>1 / S<id>2 (the state; <id> the adventure's own, in
+; hex, so another adventure's saves on the same disk are never taken for these), with I (the
+; items), S (the spells and kinds of magic) and P (the pawnbrokers' shelves).  A character is told apart by their name and 2 random bytes (S_UIDLO/HI), so when
 ; a game is loaded, any tavern or grave file that holds one of its party - left or buried
 ; after the game was saved - is thrown away: nobody can be in two places.
 ; The file DIRTY (1 byte) says which saved games have something to check: bit 0 taverns and
@@ -28,9 +29,9 @@ slotask:lda #<txt_which
         rts
 
 ; fname = SAVE + the game's number + "", "I" or "S" for part sg_i (0, 2, 4)
-slname: jsr fixi
-        .word n_save
-        ldy fnlen
+slname: lda #<n_save             ; S + the adventure's id: each adventure's own saved games
+        ldx #>n_save
+        jsr gadv
         lda sg_slot
         sta fname,y
         iny
@@ -112,14 +113,14 @@ ovload: lda #1
 @r:     rts
 
 ; ---- the dirty bits ----
-dload:  jsr ldfix
-        .word n_dirty, DBUF
+dload:  jsr dname
+        jsr ldat
+        .word DBUF
         bcc @r
         lda #0
         sta DBUF
 @r:     rts
-dsave:  jsr fixi
-        .word n_dirty
+dsave:  jsr dname
         lda #<DBUF
         sta p1
         lda #>DBUF
@@ -287,7 +288,12 @@ xinparty:
 sg_tab: .word STATE, ITEMTAB, SPHEAD, PWBUF
 sg_end: .word STATE+STATESZ, ITEMTAB+64*24, SPHEAD+$4f0, PWEND
 sg_suf: .byte 0, 0, $49, 0, $53, 0, $50, 0
-n_dirty:.text "DIRTY"
+dname:  lda #<n_dirty             ; D + the adventure's id
+        ldx #>n_dirty
+        jsr gadv
+        sty fnlen
+        rts
+n_dirty:.text "D"
         .byte 0
 n_tvstart: .text "TAVSTART"
         .byte 0

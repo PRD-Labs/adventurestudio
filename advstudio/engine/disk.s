@@ -257,7 +257,7 @@ n_pic:  .text "PIC"
         .byte 0
 n_back: .text "BACK"
         .byte 0
-n_save: .text "SAVE"
+n_save: .text "S"                ; (+ the adventure's id, the game's number, its part)
         .byte 0
 n_splash: .text "SPLASH"
         .byte 0

@@ -209,7 +209,7 @@ his shelf when the adventure starts. When the shelf is full the oldest thing on 
 adventure can have **up to 6 pawnbrokers, each with his own shelf**: the game keeps the shelves
 in a file of their own on the save drive (PW + the adventure's id, written back after each visit;
 a new game starts from the studio's shelves), and every saved game keeps its own copy of it
-(SAVE1P / SAVE2P) - load a game and the shelves are as they were then, so nothing can be sold,
+(the P file of each saved game) - load a game and the shelves are as they were then, so nothing can be sold,
 reloaded and sold again. His till, notes and *Dishonest %* work as any shop's: a shady
 pawnbroker pays in forged notes now and then. (The script line is `pawnbroker 1 40 120`:
 pawnbroker 1 of the adventure's, in Shops' order.)
@@ -479,8 +479,8 @@ the file for other programs:
 
 When characters do arrive, what they bring
 that this adventure hasn't got is added to it, matched by name: new items (63 in all), new spells
-(40) and new kinds of magic (4), kept in the saved game from then on (SAVE1I and SAVE1S are saved
-with SAVE1). A spell brought in this way works as it did but has no words or script of its own.
+(40) and new kinds of magic (4), kept in the saved game from then on (its I and S files are saved
+with it). A spell brought in this way works as it did but has no words or script of its own.
 
 On an EasyFlash the tavern's characters are kept on the drive picked at start-up, like saved
 games.
@@ -529,14 +529,20 @@ gold). `heal party` doesn't help the dead.
 ### Saved games, and who is who
 
 There are **two saved games** (camp -> save / load, and L on the title screen ask *WHICH SAVED
-GAME (1 OR 2)?*): SAVE1 and SAVE2, each with its I and S files. (A single old SAVE isn't read.)
+GAME (1 OR 2)?*). Their files are named after the adventure's own id (8 hex digits, made once
+when the adventure is created): `S<id>1` and `S<id>2`, each with its I, S and P files - so one
+save disk can serve any number of adventures, and an adventure never sees another's saved games
+(loading one that isn't its own just says *NO SAVED GAME THERE*). The same goes for its graveyard
+(`GY<id>`, `G<id>nn`), its pawnbrokers' shelves (`PW<id>`) and its checklist file (`D<id>`).
+Taverns are files named after the tavern (`TGREEN DRAGON0`); each character in one carries the
+adventure's id, and a plain tavern only shows its own adventure's characters.
 
 Every character carries **2 random bytes**: with their name they say who the character is. A
 new game gives the starting party new ones, a rolled-up character gets theirs in the tavern,
 and they go with the character into tavern and grave files. So when a game is loaded, any
 tavern or grave file holding one of its party (someone who left or was buried after the game
 was saved) is thrown away - nobody can be in two places, and saving before a fatal fight
-no longer doubles the party. To keep loading quick the drive keeps a little file, DIRTY: a
+no longer doubles the party. To keep loading quick the drive keeps a little file, D<id>: a
 flag for taverns and one for the graveyard for each saved game, set when someone is left in a
 tavern or buried, cleared when that game is saved or has been checked. Loading only looks at
 the taverns (the studio writes their names to the file TAVERNS) and graves that might hold

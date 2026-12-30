@@ -4747,7 +4747,8 @@ HELP_CMD = """HOW TO PLAY IT
             it's needed (RETURN).  Without an REU it simply starts the game from the drive.
   VICE:     attach the .d81 to drive 8 (1581) or a CMD HD image, then LOAD"GAME",8  RUN.
   SD2IEC:   copy the files to a folder;  LOAD"GAME",8  RUN.
-Saved games are written to the same drive (file SAVE)."""
+Saved games are written to the same drive (files S + the adventure's id: one save disk can
+serve many adventures)."""
 
 
 class PlayWindow(tk.Toplevel):
