@@ -420,12 +420,12 @@ mark:   ldx #ZN-1               ; (the SAVE's workings kept)
         sta $bb
         lda #>MNAME
         sta $bc
-        lda #0
-        sta $b9
         lda #<MDATA
         sta $c3
         lda #>MDATA
         sta $c4
+        lda #0                  ; (SA 0; and A 0: LOAD, not VERIFY)
+        sta $b9
         jsr loadr
         php
         ldx #ZN-1               ; (and back)
