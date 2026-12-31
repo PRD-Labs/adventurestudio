@@ -1167,9 +1167,13 @@ first time: it records, on the blank tape, every file the game will ever write, 
 largest size it can have. That covers two saved games, the graveyard and its 20 graves, the
 pawnbrokers' shelves and ten places in each tavern. A character's place is sized for this
 adventure's kinds of magic, spells and items. Before each file it records a small marker
-(the file's name with a left arrow first). The file names scroll past as they're recorded:
-note the tape counter at each one. That takes a while, and the compile log says roughly how
-long. After that:
+(the file's name with a left arrow first), and at the very end a file called END with the
+KERNAL's end-of-tape block after it. The file names scroll past as they're recorded: note the
+tape counter at each one. That takes a while, and the compile log says roughly how long.
+**Rewind it afterwards.** The C64 can run the motor but only ever plays a tape forwards, so
+every search goes from wherever the tape is towards the end. A search that reaches END comes
+back "not found" and the game asks you to rewind (*<name>: REWIND, KEY*); from the start of
+the tape every file is always found. After that:
 
 - **Loading** from the save tape (a saved game, a tavern's places): *SAVE TAPE <name>: PLAY,
   KEY*. Wind to the file, press PLAY and a key.

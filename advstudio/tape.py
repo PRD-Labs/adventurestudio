@@ -60,6 +60,10 @@ class Tape:
             self.p += [ROM_L, ROM_S]            # the end of the data
         self.p += [ROM_S] * 0x4E
 
+    def rom_eot(self):
+        """The KERNAL's end-of-tape block (header type 5): a search for a name stops at it."""
+        self._rom_block(bytes([5]).ljust(192, b" "), 0x6A00)
+
     def rom_file(self, name, prg):
         """A program as LOAD reads it (type 1: BASIC, loads where the header says with ,1)."""
         start = prg[0] | prg[1] << 8

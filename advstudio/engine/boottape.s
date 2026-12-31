@@ -139,6 +139,22 @@ initsave:
 @f:     ldy #0
         lda ($fb),y             ; the name's length (0: the end)
         bne @one
+        lda #3                  ; the end: END, with the KERNAL's end-of-tape block after it
+        ldx #<t_end             ; (SA 2) - a search past every file stops there, "not found",
+        ldy #>t_end             ; instead of playing on into blank tape
+        jsr SETNAM
+        lda #1
+        tax
+        ldy #2
+        jsr SETLFS
+        lda #$00
+        sta $c1
+        sta $ae
+        lda #$c0
+        sta $c2
+        sta $af
+        inc $ae
+        jsr saver
         lda #TSAVE              ; (the save tape is in now: the game tape is asked for)
         sta lastt
         lda #<t_ready
@@ -285,10 +301,15 @@ t_blank:.byte 13
         .text "THE DATASETTE, THEN A KEY."
         .byte 13, 0
 t_ready:.byte 13, 13
-        .text "THE SAVE TAPE IS READY. STOP IT AND"
+        .text "THE SAVE TAPE IS READY. NOTE THE"
         .byte 13
-        .text "NOTE THE COUNTER AT EACH FILE ABOVE."
+        .text "COUNTER AT EACH FILE ABOVE, AND REWIND"
+        .byte 13
+        .text "IT BEFORE IT'S NEXT USED: THE C64 CAN"
+        .byte 13
+        .text "ONLY PLAY A TAPE FORWARDS."
         .byte 13, 0
+t_end:  .text "END"
 t_stopped:
         .byte 13
         .text "STOPPED: THE SAVE TAPE ISN'T COMPLETE."
