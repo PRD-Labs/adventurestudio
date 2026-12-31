@@ -13,8 +13,8 @@ Remember the box on the shelf: the cloth map, the thick journal you weren't allo
 ahead in, the first time the screen said **READ JOURNAL ENTRY 12** and the hair stood up on your
 arms? C64 Adventure Studio is a workshop for building that kind of game - a party of six, a
 first-person dungeon, tactical fights on a grid, shops and inns and temples - and compiling it
-into a real Commodore 64 game that loads from a CMD HD, a 1581, 1571 or 1541 disks, an
-SD2IEC, an EasyFlash cartridge or VICE.
+into a real Commodore 64 game that loads from a CMD HD, a 1581, 1571 or 1541 disks, a
+datasette, an SD2IEC, an EasyFlash cartridge or VICE.
 
 It is not a remake and not a ROM hack. The engine is new 6502 code; nothing from SSI is needed
 or included, so what you make is yours to share. It plays like the Gold Box games, but its
@@ -39,8 +39,8 @@ world has its own rules:
 
 You don't need a C64 to start: the studio has its own emulator, a tester's panel that can jump
 the party anywhere, and a checker that tells you which event nobody can reach. When you're ready,
-one compile gives you a 1581 disk, sets of 1571 and 1541 disks, a CMD HD archive, an
-REU-accelerated start and an EasyFlash cartridge of the same game.
+one compile gives you a 1581 disk, sets of 1571 and 1541 disks, a game tape, a CMD HD
+archive, an REU-accelerated start and an EasyFlash cartridge of the same game.
 
 The machinery is done. The world is empty. Write the adventure.
 
@@ -1132,11 +1132,64 @@ the folder and the cartridge are still written.
 ### Each release on its own
 
 One compile makes every release: the folder of files, the zip, the CMD HD ARC, the .d81 (or a
-set), the 1571 and 1541 disk sets and, from *Compile EasyFlash cartridge*, the .crt. Each one is
+set), the 1571 and 1541 disk sets, the game tape and, from *Compile EasyFlash cartridge*, the
+.crt. Each one is
 made separately. If one can't be made, the compile log says which and why (NOT MADE - 1541 disks:
 ...), nothing half-made is left behind (not even disk 1 of a set whose disk 2 failed), and every
 other release is still made. Only a game that doesn't compile at all stops everything. A set of
 disks even starts without the REU start: BOOT then runs GAME itself.
+
+### On tape (the datasette)
+
+For the truly dedicated: the game on cassette. `NAME.tap` is the game tape, or `NAME_1.tap`,
+`NAME_2.tap` ... if the adventure's **tape length** (minutes a side, on the compile screen) is
+set; 0, the default, means one tape however long. Write the .TAP to a real tape (with a TAP
+writer), or play it in VICE or on an Ultimate.
+
+**Starting.** Put in the game tape and type `LOAD` and `RUN`. BOOT, the first file, is recorded
+the KERNAL's way, so LOAD finds it with no help. Everything after it is in the studio's own turbo
+recording, about 350 bytes a second, roughly seven times the KERNAL's. Each file is a header
+packet with its name, then a data packet, each with its own check. The loader finds files by
+name from wherever the tape is, and every name is the only one of its kind, so a file is always
+found from the start of the tape. If the loader reaches the end of the tape, or reads a bad
+packet, it asks for the tape to be wound back (`MAP03: REWIND, KEY`). With more than one game
+tape it asks the same way, and the tape map in the compile log says which tape holds which file.
+
+**The REU.** It is always used if there is one: the REU start reads the whole game tape into it
+in one pass, in the tape's order. After that the game tape is only needed for files that didn't
+fit. With 512K or more the game never asks for it again. Without an REU, every overlay (taverns,
+camp, saving, the pawnbroker) is loaded from the tape each time it's used, so expect to rewind.
+PRD Labs recommend an REU for this one.
+
+**The save tape** is your own blank tape, recorded in the KERNAL's format, which is the safest
+to record over in place. At the start BOOT asks *MAKE A NEW SAVE TAPE (Y/N)?*. Answer Y the
+first time: it records, on the blank tape, every file the game will ever write, each at the
+largest size it can have. That covers two saved games, the graveyard and its 20 graves, the
+pawnbrokers' shelves and ten places in each tavern. A character's place is sized for this
+adventure's kinds of magic, spells and items. Before each file it records a small marker
+(the file's name with a left arrow first). The file names scroll past as they're recorded:
+note the tape counter at each one. That takes a while, and the compile log says roughly how
+long. After that:
+
+- **Loading** from the save tape (a saved game, a tavern's places): *SAVE TAPE <name>: PLAY,
+  KEY*. Wind to the file, press PLAY and a key.
+- **Saving**: the same message, then the game plays the save tape until it has read that file's
+  own marker. The tape stops exactly at the start of the file's place, and the game asks
+  *RECORD, KEY*: press RECORD and PLAY, then a key, and the file is recorded over its own place
+  at its full size, so it never runs into the next one. If the marker isn't found (wound past
+  it), it asks to rewind; X gives up and nothing is recorded.
+- **A character joining** from a tavern, or a grave dug up: their place is recorded over with an
+  empty file (a disk would just delete the file).
+
+How it works: BOOT leaves a 1K resident part at $0400-$07FF, the KERNAL's own screen, which the
+game doesn't use. It hooks the KERNAL's LOAD and SAVE: game files go to the turbo loader, save
+files to the KERNAL's own tape routines. The KERNAL's cassette buffer, normally at $033C where
+the engine's GAME6 lives, is moved into the room above the TAV overlay; the save tape is only
+used inside the overlays, and the wall set is loaded again after them. The turbo loader times the
+pulses with CIA 1's timer and the screen off, then hands the interrupt timer back to the KERNAL.
+
+**JiffyDOS:** a JiffyDOS KERNAL has no tape routines at all, so LOAD can't read BOOT and the save
+tape can't be used. Switch to the stock KERNAL for the tape version, as for any tape.
 
 ### On 1571 disks
 
@@ -1279,6 +1332,8 @@ without a display, so expect some rough edges in layout.
     advstudio/asm6502.py       the assembler (long branches made automatically)
     advstudio/c64emu.py        the test emulator
     advstudio/d81.py           1581 disk images            advstudio/d64.py  1541 and 1571 disk images
+    advstudio/tape.py          .TAP images: the KERNAL's recording and the turbo
+    advstudio/engine/boottape.s   the tape start (BOOT): the turbo loader, the save tape
     advstudio/engine/boot1541.s   the 1541 start (BOOT): asks for the disk a file is on
     advstudio/assets.py        the starter art (drawn by code)   advstudio/sample.py  the sample adventure
     advstudio/cartart.py       art from Gold Box cartridges      advstudio/goldbox/   cartridge / FRUA reader

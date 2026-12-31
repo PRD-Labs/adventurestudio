@@ -250,6 +250,9 @@ def engine_files():
     sym = dict(sym)
     sym["tav_end"] = t.symbols["tav_end"]
     sym["tav2_end"] = t2.symbols["tav2_end"]
+    for k, a_ in (("tav", t), ("tav2", t2)):           # (the tape build turns the disk's scratch off)
+        sym[k + "_scratch"] = a_.symbols["scratch"]
+        sym[k + "_savefile"] = a_.symbols["savefile"]
     return out, sym
 
 
@@ -987,7 +990,7 @@ class Builder:
         self.files["MAP%02d" % idx] = prg(MAPBASE, data)
 
     # ---------------------------------------------------------------- output
-    def reu_boot(self, order=None, screen_at=None):
+    def reu_boot(self, order=None, screen_at=None, tape=False):
         """The REU start (file REU), for the disk and ARC builds: the same game, with a RAM
         Expansion Unit keeping copies of its files (engine/reuboot.s).  Not on the cartridge:
         an EasyFlash and an REU can't share the expansion port."""
@@ -996,7 +999,7 @@ class Builder:
         names = order or sorted(files)             # (1541 disks: each disk's files together)
         sym = self.symbols
         base = {"FNAME": sym["fname"], "FNLEN": sym["fnlen"], "LDF": sym["loadfile"],
-                "LDFDISK": sym["ldf_disk"], "START": sym["start"], "DIRN": len(names)}
+                "LDFDISK": sym["ldf_disk"], "START": sym["start"], "DIRN": len(names), "TAPE": 1 if tape else 0}
         path = os.path.join(os.path.dirname(ENGINE), "reuboot.s")
         probe = dict(base, IMG1=0x900, IMG1N=1, IMG2=0x900, IMG2N=1, IMG3=0x900, IMG3N=1,
                      LASTIMG=0x900, LASTN=1, RDIR=0x900)
@@ -1216,7 +1219,7 @@ class Builder:
         # last time's releases go first, so one that fails now leaves nothing old behind
         os.makedirs(out_dir, exist_ok=True)
         for f in os.listdir(out_dir):
-            if f.lower().endswith((".d64", ".d71", ".d81", ".arc")) or f in ("XFER", base + "_files.zip"):
+            if f.lower().endswith((".d64", ".d71", ".d81", ".arc", ".tap")) or f in ("XFER", base + "_files.zip"):
                 os.remove(os.path.join(out_dir, f))
         for d in ("disk1541", "disk1571", "disk1581"):
             if os.path.isdir(os.path.join(out_dir, d)):
@@ -1266,6 +1269,7 @@ class Builder:
         self.log("%d files, %d KB" % (len(files), size // 1024))
         d64s = attempt("1541 disks", lambda: self.write_set(out_dir, files, base, title, "1541"), [])
         d71s = attempt("1571 disks", lambda: self.write_set(out_dir, files, base, title, "1571"), [])
+        taps = attempt("datasette tape", lambda: self.write_tape(out_dir, files, base, title), [])
 
         def ef_():
             from . import easyflash as EF
@@ -1280,7 +1284,8 @@ class Builder:
         ef_note, ef_fits = attempt("EasyFlash check", ef_, ("EasyFlash: not checked", False))
         return {"disk": disk, "d81": d81s[0] if d81s else None, "d81s": d81s,
                 "disks1581": self.disk1581_folders, "d64": d64s, "disks1541": self.disk1541_folders,
-                "d71": d71s, "disks1571": self.disk1571_folders, "zip": z, "arc": arc, "folder": folder,
+                "d71": d71s, "disks1571": self.disk1571_folders, "tap": taps,
+                "tape": getattr(self, "tape_info", None), "zip": z, "arc": arc, "folder": folder,
                 "files": len(files), "bytes": size, "easyflash": ef_note, "ef_fits": ef_fits,
                 "failed": failed}
 
@@ -1290,7 +1295,7 @@ class Builder:
     RUNTIME = ("TAV", "TAV2", "ICONS", "TILES", "SPX", "WAGES", "STONES", "PAWNS", "START", "TAVSTART",
                "TAVERNS", "TAVWIN")                 # (loaded while playing: on every disk, if they fit)
 
-    def disks_1541(self, files, cap=None, entries=None):
+    def disks_1541(self, files, cap=None, entries=None, reserve=True):
         """Spread the files over 1541 disks (or 1581 disks: cap and entries, their blocks and
         directory) -> [[names on disk 1], [disk 2], ...].
         Disk 1: every file that isn't a map's own (the engine's, the start, the taverns') and room
@@ -1308,14 +1313,14 @@ class Builder:
         own = {}                                  # map number -> its own files
         for name, m in pr.maps.items():
             i = idx[name]
-            fs = ["MAP%02d" % i]
+            fs = ["MAP%02d" % i]             # (in the order the engine loads them: map, backdrop, walls)
             if m.get("type", "dungeon") == "dungeon":
                 ws = m.get("wallset", "stone")
-                if ws in self.walls and "WALL%02d" % self.walls[ws] in files:
-                    fs.append("WALL%02d" % self.walls[ws])
                 b = self.backs.get((m.get("backdrop"), ws)) if m.get("backdrop") else None
                 if b is not None and "BACK%02d" % b in files:
                     fs.append("BACK%02d" % b)
+                if ws in self.walls and "WALL%02d" % self.walls[ws] in files:
+                    fs.append("WALL%02d" % self.walls[ws])
             for kind, n in sorted(uses.get(name, ())):
                 if kind == "PIC" and "PIC%02d" % n in files:
                     fs.append("PIC%02d" % n)
@@ -1333,7 +1338,7 @@ class Builder:
         engine += sorted(glob_pics)
         runtime = [k for k in self.RUNTIME if k in files]
         runtime += [k for k in engine if k not in runtime and k not in self.START_ONLY]
-        res_blocks, res_entries = self.write_reserve()   # (what the game writes, on disk 1)
+        res_blocks, res_entries = self.write_reserve() if reserve else (0, 0)   # (what the game writes, on disk 1)
         disks = [{"names": [], "blocks": 0}]
 
         def add(d, k):
@@ -1527,6 +1532,164 @@ class Builder:
 
     def write_1541(self, out_dir, files, base, title):
         return self.write_set(out_dir, files, base, title, "1541")
+
+    # ---------------------------------------------------------------- the datasette
+    TAPE_FIRST = ("SPLASH", "SPLASHB", "GAME2", "GAME3", "GAME4", "GAME5", "SPELLS", "GAME6", "GAME7", "SPX",
+                  "FONT", "ITEMS", "TILES", "TAV", "START")      # (the order the game first loads them)
+    TAPE_NEXT = ("PAWNS", "TAVSTART", "TAVERNS")
+    TAPE_CBUF = 0xCA30          # the KERNAL's cassette buffer on a tape: in the overlays' room (192 + a
+                                # marker's name 16, to $CB00; a marker's byte at $CA24)
+
+    def char_max(self):
+        """The longest a character's file can be in this adventure (tavern.s's export): 102 bytes,
+        then each kind of magic, spell and item they could carry, 25 bytes each, with a count."""
+        from . import magic as MG
+        kinds = len(self.pr.doc.get("magic", [])[:MG.MAX_KINDS])
+        return 102 + 1 + 25 * kinds + 1 + 25 * min(MG.MAX_SPELLS, len(self.pr.spells)) + \
+            1 + 25 * min(11, len(self.pr.items))
+
+    def save_tape(self):
+        """The save tape, in its order: [(name, size, kind)] (kind 1: the shelves' first contents),
+        and the full size of each of the 9 kinds of file on it (boottape.s's classify)."""
+        aid = self.pr.adventure_id().upper()
+        cm = self.char_max()
+        gsz = 2 + 20 * 14
+        sizes = [1024, 64 * 24, 0x4F0, 96, 1, 96, gsz, cm, cm]
+        out = []
+        for n in (1, 2):                          # (each saved game: the state first, as saveload does)
+            out += [("S%s%d" % (aid, n), 1024, 0), ("S%s%dP" % (aid, n), 96, 0),
+                    ("S%s%dS" % (aid, n), 0x4F0, 0), ("S%s%dI" % (aid, n), 64 * 24, 0)]
+        out += [("D" + aid, 1, 0), ("PW" + aid, 96, 1), ("GY" + aid, gsz, 0)]
+        out += [("G%s%02d" % (aid, k), cm, 0) for k in range(20)]
+        for tid, _ in self.tavern_kinds():
+            out += [("T%s%d" % (tid, k), cm, 0) for k in range(10)]
+        return out, sizes
+
+    def boot_tape(self, tapes, files):
+        """BOOT for the game tape (engine/boottape.s) with this adventure's tables."""
+        from .asm6502 import Assembler
+        aid = self.pr.adventure_id().upper()
+        stab, sizes = self.save_tape()
+        mapt = {}
+        for t, names in enumerate(tapes):
+            for k in names:
+                if re.match(r"^MAP\d\d$", k):
+                    mapt.setdefault(int(k[3:]), t + 1)
+        nmap = max(mapt) + 1 if mapt and len(tapes) > 1 else 0
+        src = open(os.path.join(os.path.dirname(ENGINE), "boottape.s")).read()
+        pw = (files.get("PAWNS") or bytes(98))[2:98].ljust(96, b"\0")
+        boot = "pwdef:  .byte %s\nstab:\n" % ", ".join(str(b) for b in pw)
+        for name, size, kind in stab:
+            boot += '        .byte %d\n        .text "%s"\n        .word %d\n        .byte %d\n' % (len(name), name, size, kind)
+        boot += "        .byte 0\n"
+        src = src.replace("boot_end:\n", boot + "boot_end:\n", 1)
+        src += 'hexid:  .text "%s"\n' % aid
+        src += "sizes:  .word %s\n" % ", ".join(str(v) for v in sizes)
+        src += "tab_MAP:\n"
+        if nmap:
+            src += "        .byte %s\n" % ", ".join(str(mapt.get(i, 1)) for i in range(nmap))
+        src += "hook_end:\n        .assert hook_end <= $0800, \"the tape start's resident part is too big\"\n"
+        a = Assembler({"NTAPE": len(tapes), "NMAP": nmap, "CBUFAT": self.TAPE_CBUF, "PWDEFN": 96,
+                       "FNAME": self.symbols["fname"], "FNLEN": self.symbols["fnlen"]})
+        a.assemble_text(src, 0x0801, "boottape.s")
+        mem = a.mem
+        out = bytearray(mem.get(k, 0) for k in range(0x0801, a.symbols["boot_end"]))
+        c0, cn = a.symbols["chain0"], a.symbols["CHAINN"]     # (assembled for $0340, kept in BOOT)
+        out[c0 - 0x0801:c0 - 0x0801 + cn] = bytes(mem.get(0x0340 + k, 0) for k in range(cn))
+        out += bytes(mem.get(k, 0) for k in range(0x0400, a.symbols["hook_end"]))
+        self.boottape_symbols = a.symbols
+        return prg(0x0801, out)
+
+    def write_tape(self, out_dir, files, base, title):
+        """The datasette release: the game tape (NAME.tap, or NAME_1.tap ... when the adventure's
+        tape length is reached), BOOT recorded the KERNAL's way and the rest in the turbo; the
+        save tape is the player's own blank tape, made by BOOT.  -> [paths]"""
+        from . import tape as T
+        from .d64 import blocks
+        tav = len(files["TAV"]) - 2
+        if 0xB200 + tav > self.TAPE_CBUF - 12:
+            raise BuildError(["the TAV overlay leaves no room for the cassette buffer (tape)"])
+        files = dict(files)
+        for k in ("RESTART", "TAVXFER", "REU"):
+            files.pop(k, None)
+        g = bytearray(files["GAME"])               # (no drive error channel to read on a tape)
+        g[self.symbols["ec_on"] - 0x0801 + 2] = 0
+        files["GAME"] = bytes(g)
+        files["BOOT"] = self.boot_tape([list(files)], files)
+        files["REU"] = files["GAME"]               # (sizes, for now)
+        minutes = float(self.pr.doc.get("tape_minutes", 0) or 0)
+        st = self.pr.doc.get("start", {}) or {}
+        tp = (self.pr.doc.get("title_picture", "title") or "").lower()
+        title_pic = ["PIC%02d" % self.names.pics[tp]] if tp in self.names.pics else []
+
+        def order(names, first):
+            if not first:
+                return [k for k in names if k != "BOOT"]
+            head = ["REU", "GAME"] + [k for k in self.TAPE_FIRST if k in names] + \
+                [k for k in title_pic if k in names] + [k for k in self.TAPE_NEXT if k in names]
+            return head + [k for k in names if k not in head and k != "BOOT"]
+        cap = None
+        if minutes > 0:
+            rate = T.turbo_bytes_per_second()
+            cap = int(minutes * 60 * rate / 254 * 0.9)
+        def untape_scratch(boot_sym):
+            """TAV and TAV2 for the tape: savefile's scratch is nothing (a place is recorded over),
+            and scratch itself records an empty file over the place (boottape.s's tscratch)."""
+            for k in ("TAV", "TAV2"):
+                ov = bytearray(self.files[k])
+                sc, sf = self.symbols[k.lower() + "_scratch"], self.symbols[k.lower() + "_savefile"]
+                o = sf - 0xB200 + 2
+                j = bytes([0x20, sc & 255, sc >> 8])
+                at = ov.find(j, o, o + 24)
+                if at < 0:
+                    raise BuildError(["%s: savefile's scratch not found (tape)" % k])
+                ov[at] = 0x2C
+                tsc = boot_sym["tscratch"]
+                ov[sc - 0xB200 + 2:sc - 0xB200 + 5] = bytes([0x4C, tsc & 255, tsc >> 8])
+                files[k] = bytes(ov)
+        for _ in range(40):
+            tapes = self.disks_1541(files, cap or 10 ** 9, 100000, reserve=False)   # (the maps' order)
+            tapes = [order(names, i == 0) for i, names in enumerate(tapes)]
+            files["BOOT"] = self.boot_tape(tapes, files)
+            untape_scratch(self.boottape_symbols)
+            rdir = list(dict.fromkeys(k for names in tapes for k in names if k in self.files and k != "REU"))
+            files["REU"] = self.reu_boot(order=rdir, screen_at=0x3C00, tape=True)
+            recs = []
+            for i, names in enumerate(tapes):
+                t = T.Tape()
+                if i == 0:
+                    t.rom_file("BOOT", files["BOOT"])
+                for k in names:
+                    t.turbo_file(k, files[k])
+                t.turbo_end()
+                recs.append(t)
+            long_ = [t.seconds() for t in recs if minutes > 0 and t.seconds() > minutes * 60]
+            if not long_:
+                break
+            cap = int(cap * 0.93)
+            if cap < 50:
+                raise BuildError(["a %g-minute tape side is too short for the game's first files" % minutes])
+        else:
+            raise BuildError(["the game doesn't go onto %g-minute tape sides" % minutes])
+        paths = []
+        for i, t in enumerate(recs, 1):
+            path = os.path.join(out_dir, "%s_%d.tap" % (base, i) if len(recs) > 1 else base + ".tap")
+            t.write(path)
+            paths.append(path)
+            self.log("game tape %d of %d: %d files, %d:%02d" % (i, len(recs), len(tapes[i - 1]) + (i == 1),
+                                                               int(t.seconds()) // 60, int(t.seconds()) % 60))
+            if len(recs) > 1:                        # (the tape map: which files are on which tape)
+                self.log("    " + " ".join(tapes[i - 1]))
+        stab, _ = self.save_tape()
+        rec = T.Tape()                              # (as the KERNAL records it: markers and files)
+        for name, sz, _ in stab:
+            rec.rom_file("_" + name[1:], bytes([0, 0xC0, 0]))
+            rec.rom_file(name, bytes([0, 0xC0]) + bytes(sz))
+        secs = rec.seconds()
+        self.log("save tape (the player's blank tape, made by BOOT): %d files, about %d minutes"
+                 % (len(stab), secs // 60))
+        self.tape_info = {"taps": paths, "tapes": tapes, "boot": files["BOOT"], "save_tape": stab}
+        return paths
 
     def write_crt(self, out_dir):
         """The EasyFlash cartridge (.crt) -> its path; raises easyflash.TooBig."""

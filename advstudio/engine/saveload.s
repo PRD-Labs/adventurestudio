@@ -48,8 +48,10 @@ ovsave: lda #1
         jsr slotask
         bcs @r
         jsr pwload              ; (the pawnbrokers' shelves: part P)
-        ldx #6
-@f:     stx sg_i
+        ldx #0                  ; the parts in sg_ord's order: the state first (a tape's order)
+@f:     stx sg_k
+        lda sg_ord,x
+        sta sg_i
         jsr slname              ; (fixname uses p1: first)
         ldx sg_i
         lda sg_tab,x
@@ -61,10 +63,10 @@ ovsave: lda #1
         tax
         jsr savefile
         bcs @err
-        ldx sg_i
-        dex
-        dex
-        bpl @f
+        ldx sg_k
+        inx
+        cpx #4
+        bne @f
         lda #0
         sta ovres
         jsr dirtyclr            ; (this party has nothing out there)
@@ -82,27 +84,48 @@ ovload: lda #1
         sta ovres
         jsr slotask
         bcs @r
-        ldx #6
-@f:     stx sg_i
+        ldx #0                  ; the state first, to XBUF: nothing of the game in memory is
+@f:     stx sg_k                ; touched until it's known to be a saved game (an empty place
+        lda sg_ord,x            ; on a save tape holds nothing but 0s)
+        sta sg_i
         jsr slname
         ldx sg_i
         lda sg_tab+1,x
         tay
         lda sg_tab,x
-        pha
+        cpx #0
+        bne @ad
+        lda #<XBUF
+        ldy #>XBUF
+@ad:    pha
         tya
         tax
         pla
         jsr loadfile
-        bcc @nx
+        bcc @ok
         ldx sg_i                ; (every file of the saved game must be there - but the
         cpx #6                  ; shelves: the studio's then)
         bne @err
         jsr pwdef
-@nx:    ldx sg_i
-        dex
-        dex
-        bpl @f
+        jmp @nx
+@ok:    ldx sg_i
+        bne @nx
+        lda XBUF                ; the state's mark: a saved game's (START's 'G')
+        cmp #'G'
+        bne @err
+@nx:    ldx sg_k
+        inx
+        cpx #4
+        bne @f
+        jsr setp1i              ; the state, at last
+        .word XBUF
+        jsr setp2i
+        .word STATE
+        lda #<STATESZ
+        sta num
+        lda #>STATESZ
+        sta num+1
+        jsr kcopy
         jsr pwsave              ; (the saved game's shelves are the shelves now)
         lda #0
         sta ovres
@@ -111,6 +134,8 @@ ovload: lda #1
         ldx #>txt_nosave
         jmp menumsg
 @r:     rts
+sg_k:   .byte 0
+sg_ord: .byte 0, 6, 4, 2        ; the state, the shelves, the spells, the items
 
 ; ---- the dirty bits ----
 dload:  jsr dname

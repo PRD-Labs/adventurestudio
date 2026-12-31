@@ -11,6 +11,7 @@ and can jump the party anywhere, heal it, give it money, and keep snapshots to g
     t.warp("Goblin Cave", 3, 4)        # (only while the party is on a map, waiting for a key)
     t.where(), t.party(), t.flags(), t.counters(), t.quests()
 """
+import os
 from .c64emu import C64
 
 STATE = 0x6000
@@ -35,7 +36,8 @@ def sc_text(b):
 
 class Tester:
     def __init__(self, disk, builder, cart=None, seed=None, reu=False, disks1541=None, reu_all=False,
-                 swap_by_itself=True, reu_size=128 * 1024):
+                 swap_by_itself=True, reu_size=128 * 1024, tape=None, new_save_tape=True, savetape=None,
+                 kernal=None, save_pulses=None):
         """disks1541: the folders of a set of 1541 disks (disk1541/1, 2, ...): started with BOOT
         from disk 1, and each "INSERT DISK n" answered with that disk (swaps counts them)."""
         import random
@@ -43,12 +45,47 @@ class Tester:
         self.disks = disks1541
         self.swap_by_itself = swap_by_itself         # (False: the tester puts the disks in - insert())
         self.swaps = []
+        self.tape = tape                             # the datasette build: write_tape's tape_info
+        self.new_save_tape = new_save_tape
+        self.kernal = kernal                         # a real KERNAL ROM (bytes): its own tape code runs
+        if tape:
+            disk = self._tape_boot(tape)
         if disks1541:
             disk = disks1541[0]
         self.pr = builder.pr
         self.sym = builder.symbols
         self.emu = C64(disk, seed if seed is not None else random.randrange(1 << 30))
-        if cart:
+        if tape:                               # the game tape in the datasette, BOOT just loaded
+            from .c64emu import Datasette, SaveTape
+            self.tapes = [Datasette(p) for p in self._tape_pulses]
+            self.tapes[0].rewind(self._tape_at)
+            self.emu.tape = self.tapes[0]
+            self.emu.tape.play = True
+            self.emu.savetape = savetape or SaveTape()
+            if reu:
+                self.emu.attach_reu(reu_size)
+            if kernal:                         # LOAD (the real KERNAL's, from the tape) and RUN
+                from .c64emu import Datasette
+                e = self.emu
+                e.kernal_ram(1)
+                e.attach_kernal(kernal)
+                self.save_dset = Datasette(save_pulses or [])
+                self.game_dset = self.tapes[0]
+                self.tapes[0].rewind(0)
+                e.kernal_init()
+                code = [0xA9, 1, 0xA2, 1, 0xA0, 1, 0x20, 0xBA, 0xFF, 0xA9, 0, 0x20, 0xBD, 0xFF,
+                        0xA9, 0, 0x20, 0xD5, 0xFF, 0x00]
+                e.ram[0xC000:0xC000 + len(code)] = bytes(code)
+                e.p &= ~4
+                try:
+                    e.sys(0xC000, 2_000_000_000)
+                except Exception:
+                    pass
+                assert e.ram[0x0801:0x0801 + len(tape["boot"]) - 2] == tape["boot"][2:], "the KERNAL's LOAD"
+                e.pc, e.sp = 0x080D, 0xFB
+            else:
+                self.emu.boot("BOOT", device=1)
+        elif cart:
             self.emu.attach_easyflash(cart["flash"])
             self.emu.boot_easyflash(cart["coldstart"])
             self.emu.keyq.append(13)           # (its drive question: drive 8, the test drive)
@@ -66,9 +103,17 @@ class Tester:
 
     # ------------------------------------------------------------------ running
     def run(self, budget=400_000_000):
-        r = self.emu.run(budget)
-        while r == "key" and (self.emu.keyq or self._swap()):
-            r = self.emu.run(budget)
+        chunk = 30_000_000 if self.tape else budget     # (a tape: look now and then whether it ran out)
+        left = budget
+        r = self.emu.run(min(chunk, left))
+        while True:
+            if r == "key" and (self.emu.keyq or self._swap()):
+                left = budget
+            elif r == "steps" and (self._tape_ran_out() or left > chunk):
+                left -= chunk
+            else:
+                break
+            r = self.emu.run(min(chunk, max(left, 1)))
         if r == "halt":
             self.ended = True
         return r
@@ -76,6 +121,112 @@ class Tester:
     def keys(self, k):
         self.emu.keys(k)
         return self.run()
+
+    def _tape_boot(self, info):
+        """BOOT as LOAD finds it on the game tape (its KERNAL recording, read back) -> a folder."""
+        import tempfile
+        from . import tape as T
+        self._tape_pulses = [T.pulses(p) for p in info["taps"]]
+        rom, self._tape_at = T.read_rom(self._tape_pulses[0])
+        hdr, body = rom[0]
+        assert hdr[5:21].rstrip() == b"BOOT", hdr[5:21]
+        d = tempfile.mkdtemp(prefix="tapeboot")
+        open(os.path.join(d, "BOOT"), "wb").write(bytes([hdr[1], hdr[2]]) + body)
+        return d
+
+    def _tape_ran_out(self):
+        """The game tape played to its end, the loader still listening (a key pressed at "REWIND"
+        without rewinding): the player notices and winds it back to the start."""
+        e = self.emu
+        if not self.tape or e.tape.record or not e.tape.at_end() or e.read(1) & 0x20:
+            return False
+        e.tape.rewind(0)
+        self.swaps.append("(ran out: rewound)")
+        return True
+
+    def _tape_answer(self):
+        """The tape build asks for something: a careful player does it."""
+        import re
+        e = self.emu
+        txt = e.screen_text().split("\n")[-1].strip() if e.ram[0x288] == 0x48 else ""
+        out = e.printed[-120:].decode("latin1")
+        last = out.rsplit("(answered)", 1)[-1]
+        said = txt or last
+        st = e.savetape
+
+        def key(k=32):
+            e.printed += b"(answered)"
+            e.keyq.append(k)
+            self.swaps.append(said.strip()[:40])
+            if len(self.swaps) > 400:
+                raise RuntimeError("asked over and over: %s" % self.swaps[-6:])
+            return True
+        if "NEW SAVE TAPE (Y/N)" in said:
+            return key(ord("Y") if self.new_save_tape else ord("N"))
+        if "RECORD AND PLAY" in said:
+            if self.kernal:
+                e.tape = self.save_dset
+                e.tape.record = True
+            e.tape.play = True
+            return key()
+        if "GAME TAPE: PLAY, KEY" in said:
+            if self.kernal:
+                self.save_dset.record = False
+                e.tape = self.game_dset
+                e.tape.play = True
+            return key()
+
+        def before(nm):                 # the save tape wound to just before the file (its marker)
+            mk = "_" + nm[1:]
+            if self.kernal:
+                from . import tape as T
+                d = self.save_dset
+                d.record = False
+                e.tape = d
+                d.play = True
+                idx = dict((n_, at) for n_, at in T.rom_index(d.pulses))
+                for n_ in (mk, nm):
+                    if n_ in idx:
+                        d.rewind(max(0, idx[n_] - 200))
+                        return True
+                d.rewind(len(d.pulses))
+                return False
+            for n_ in (mk, nm):
+                if any(f[0] == n_ for f in st.files):
+                    st.seek(n_)
+                    return True
+            st.pos = len(st.files)
+            return False
+        m = re.search(r"SAVE TAPE (.+?): PLAY, KEY", said)
+        if m:
+            before(m.group(1).strip())
+            return key()
+        if "RECORD, KEY" in said:
+            if self.kernal:
+                self.save_dset.record = True
+            return key()
+        if "PLAY, KEY" in said:
+            e.tape.play = True
+            e.printed += b"(answered)"
+            self.swaps.append("PLAY")
+            return True
+        m = re.search(r"(.+?): REWIND, KEY", said)
+        if m:
+            nm = m.group(1).strip()
+            if any(nm == x for x, _, _ in self.tape.get("save_tape", [])):
+                if before(nm):
+                    return key()
+                return key(ord("X"))
+            for i, names in enumerate(self.tape["tapes"]):
+                if nm in names:
+                    self.tapes[i].rewind(0)
+                    self.tapes[i].play = True
+                    e.tape = self.tapes[i]
+                    if self.kernal:
+                        self.game_dset = self.tapes[i]
+                    return key()
+            raise RuntimeError("asked for %s, on no tape" % nm)
+        return False
 
     def insert(self, n):
         """1541 disks: put disk n (1-) in the drive."""
@@ -87,6 +238,8 @@ class Tester:
     def _swap(self):
         """1541 disks: the game (or the start) asks for a disk - put it in, press a key."""
         import re
+        if self.tape:
+            return self._tape_answer()
         if not self.disks or not self.swap_by_itself:
             return False
         txt = self.emu.screen_text().split("\n")[-1] + self.emu.printed[-40:].decode("latin1")

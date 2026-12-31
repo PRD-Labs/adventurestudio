@@ -128,7 +128,9 @@ last:   pha                     ; the last steps from $c000: GAME goes over this
 ; so this loads through the KERNAL itself.)
 BUF     = $8000                 ; (free until GAME starts; files are at most 20K - the studio checks)
 GETIN   = $ffe4
-askall: lda #<t_ask
+askall: lda #TAPE               ; (from a tape: everything now, in one pass - its order)
+        bne @all
+        lda #<t_ask
         ldy #>t_ask
         jsr prt
 @k:     jsr GETIN
@@ -137,7 +139,7 @@ askall: lda #<t_ask
         beq @r
         cmp #'A'
         bne @k
-        lda #<t_all
+@all:   lda #<t_all
         ldy #>t_all
         jsr prt
         lda #<RDIR
@@ -210,8 +212,24 @@ askall: lda #<t_ask
         cpx #3
         bne @u
         jmp @nx
-@kp:
-        ldy #16                 ; kept
+@kp:    ldy #0                  ; GAME (from a tape, the first file): where it went, for
+@gm:    lda ($fd),y             ; lastgo - the tape has gone past it
+        cmp gname-$c000+LASTIMG,y
+        bne @kq
+        iny
+        cpy #4
+        bne @gm
+        lda ($fd),y
+        bne @kq
+        ldy #17
+        ldx #0
+@ga:    lda ($fd),y
+        sta gram-$c000+LASTIMG,x
+        iny
+        inx
+        cpx #5
+        bne @ga
+@kq:    ldy #16                 ; kept
         lda #1
         sta ($fd),y
         lda #<BUF
@@ -353,7 +371,24 @@ boot_end:
 
 ; ---- the last steps, run at $c000: GAME from the drive, the loader set, and go --------
         .org $c000
-lastgo: lda #1
+lastgo: lda useit               ; GAME in the REU already (a tape's): from there
+        beq @ld
+        lda gram+3
+        ora gram+4
+        beq @ld
+        lda #<$0801
+        sta REUC+2
+        lda #>$0801
+        sta REUC+3
+        ldx #4
+@g:     lda gram,x
+        sta REUC+4,x
+        dex
+        bpl @g
+        lda #FETCH
+        sta REUC+1
+        jmp @set
+@ld:    lda #1
         ldx $ba
         ldy #1                  ; (GAME's own address: $0801)
         jsr $ffba
@@ -363,7 +398,7 @@ lastgo: lda #1
         jsr $ffbd
         lda #0
         jsr $ffd5
-        lda useit
+@set:   lda useit
         beq @go
         lda #<reuload
         sta LDF+1
@@ -372,6 +407,7 @@ lastgo: lda #1
 @go:    jmp START
 gname:  .text "GAME"
 useit:  .byte 0
+gram:   .byte 0, 0, 0, 0, 0     ; GAME's place in the REU and its length (0: not there)
 last_end:
 
 ; ---- the resident loader (assembled where it runs; the boot copies it there) ------------

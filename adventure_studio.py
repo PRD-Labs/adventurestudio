@@ -5071,6 +5071,9 @@ class BuildScreen(Screen):
         self.with_reu = tk.BooleanVar(value=False)
         tk.Checkbutton(r, text="test play with an REU", variable=self.with_reu, bg=BG, fg=FG, selectcolor=BG,
                        activebackground=BG, font=FONT_S).pack(side="left", padx=8)
+        label(r, "tape side (min, 0 = one tape)", font=FONT_S).pack(side="left", padx=(8, 2))
+        self.tape_min = tk.StringVar(value=str(self.pr.doc.get("tape_minutes", 0) or 0))
+        entry(r, self.tape_min, 4).pack(side="left")
         label(r, "from", font=FONT_S).pack(side="left")
         self.play_from = tk.StringVar(value=self.PLAY_FROM[0])
         combo(r, self.PLAY_FROM, self.play_from, 14).pack(side="left", padx=4)
@@ -5086,6 +5089,13 @@ class BuildScreen(Screen):
     def compile(self, crt=False):
         from advstudio.build import Builder, BuildError
         from advstudio.easyflash import TooBig
+        try:                                        # (the tape's side length: the adventure's)
+            m = max(0.0, float(self.tape_min.get() or 0))
+            if m != float(self.pr.doc.get("tape_minutes", 0) or 0):
+                self.pr.doc["tape_minutes"] = m
+                self.pr.dirty = True
+        except (ValueError, AttributeError):
+            pass
         self.app.save()
         self.log.delete("1.0", "end")
         from advstudio import version as V
@@ -5128,6 +5138,7 @@ class BuildScreen(Screen):
         self.say("  1581 disk (.d81, VICE):     %s" % many(res.get("d81s")))
         self.say("  1571 disks (.d71):          %s" % many(res.get("d71")))
         self.say("  1541 disks (.d64):          %s" % many(res.get("d64")))
+        self.say("  datasette (.tap):           %s" % many(res.get("tap")))
         self.say("  the files (zip / folder):   %s" % (res["zip"] or "NOT MADE"))
         if res.get("crt"):
             self.say("  EasyFlash cartridge:        %s" % res["crt"]["crt"])
@@ -5138,7 +5149,7 @@ class BuildScreen(Screen):
         self.say(HELP_CMD)
         return res
 
-    PLAY_FROM = ["the drive", "1541 disks", "1571 disks", "1581 disks"]   # (a 1581 on one disk: the drive)
+    PLAY_FROM = ["the drive", "1541 disks", "1571 disks", "1581 disks"]   # (the tape: play the .tap in VICE)   # (a 1581 on one disk: the drive)
 
     def compile_crt(self):
         return self.compile(crt=True)
@@ -5179,6 +5190,10 @@ HELP_CMD = """HOW TO PLAY IT
   1541:     write the .d64 images to disks (NAME_1.d64 is disk 1);  LOAD"*",8  RUN  (BOOT, the
             first file of disk 1).  A bigger adventure is spread over several disks: the game
             asks for the one it needs ("INSERT DISK 2, THEN PRESS A KEY") and saves on disk 1.
+  TAPE:     the .tap is the game tape: LOAD, RUN.  It asks whether to make a new save tape
+            (a blank tape of your own: every file the game writes, at full size, with markers) -
+            the first time, yes.  With an REU the whole game tape goes into it at once; without
+            one, expect to wind the tape.  Not with a JiffyDOS KERNAL (it has no tape routines).
   1571:     the same with the .d71 images (both sides of each disk: BOOT puts the drive in 1571
             mode - a 1571 starts as a 1541 on a C64).
   WITH AN REU (disk, CMD HD, SD2IEC, VICE - not the cartridge): LOAD"REU",<device> and RUN

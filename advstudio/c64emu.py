@@ -39,6 +39,112 @@ def petscii_to_ascii(b):
     return chr(b)
 
 
+# the 6502's cycles for each instruction (the documented ones; a taken branch counted as 3, page
+# crossings not counted) - kept only while a datasette is playing, for the CIA's timer
+_CYC = {}
+for _c, _ops in ((2, "69 29 0A 90 B0 F0 30 D0 10 50 70 18 D8 58 B8 C9 E0 C0 CA 88 49 E8 C8 A9 A2 A0 4A EA 09 2A 6A E9 38 "
+                     "F8 78 AA A8 BA 8A 9A 98"),
+                 (3, "65 25 24 C5 E4 C4 45 A5 A6 A4 05 E5 85 86 84 4C 48 08"),
+                 (4, "75 6D 7D 79 35 2D 3D 39 2C D5 CD DD D9 EC CC 55 4D 5D 59 B5 AD BD B9 B6 AE BE B4 AC BC 15 0D 1D "
+                     "19 F5 ED FD F9 95 8D 96 8E 94 8C 68 28"),
+                 (5, "71 31 06 D1 C6 51 E6 B1 46 11 26 66 F1 9D 99 6C"),
+                 (6, "61 21 16 0E C1 D6 CE 41 F6 EE A1 56 4E 01 36 2E 76 6E E1 81 91 20 40 60"),
+                 (7, "1E 00 DE FE 5E 3E 7E")):
+    for _o in _ops.split():
+        _CYC[int(_o, 16)] = _c
+CYCLES = [_CYC.get(i, 2) for i in range(256)]
+for _b in (0x90, 0xB0, 0xF0, 0x30, 0xD0, 0x10, 0x50, 0x70):
+    CYCLES[_b] = 3
+
+
+class Datasette:
+    """A datasette with a tape in it: the tape's pulses (CPU cycles from one falling edge of the
+    read line to the next, from a .TAP image), where the tape is, and whether PLAY is down.  The
+    C64's motor line ($01 bit 5 low) runs it; each edge sets the CIA's FLAG."""
+
+    def __init__(self, pulses=None):
+        self.pulses = list(pulses or [])
+        self.pos = 0
+        self.left = self.pulses[0] if self.pulses else 0
+        self.play = False
+
+    @staticmethod
+    def from_tap(path):
+        d = open(path, "rb").read()
+        assert d[:12] == b"C64-TAPE-RAW", "not a .TAP image"
+        ver, n = d[12], int.from_bytes(d[16:20], "little")
+        body, out, i = d[20:20 + n], [], 0
+        while i < len(body):
+            v = body[i]
+            i += 1
+            if v == 0:
+                if ver >= 1:
+                    out.append(int.from_bytes(body[i:i + 3], "little"))
+                    i += 3
+                else:
+                    out.append(256 * 8)
+            else:
+                out.append(v * 8)
+        return Datasette(out)
+
+    def rewind(self, pos=0):
+        self.pos = pos
+        self.left = self.pulses[pos] if pos < len(self.pulses) else 0
+
+    # recording (RECORD down, the motor running): the new pulses go over the old ones, as long
+    # as they take - what's after them on the tape stays
+    record = False
+    rec = None
+
+    def rec_start(self, clock):
+        self.rec = []
+        self.rec_at = self.pos
+        self.rec_edge = None
+        self.rec_clock = clock
+
+    def rec_edge_at(self, clock):
+        if self.rec_edge is not None:
+            self.rec.append(clock - self.rec_edge)
+        self.rec_edge = clock
+
+    def rec_stop(self, clock):
+        if self.rec is None:
+            return
+        new, at = self.rec, self.rec_at
+        span = clock - self.rec_clock           # (the whole time the motor ran, gaps and all)
+        j, got = at, 0
+        while j < len(self.pulses) and got + self.pulses[j] <= span:
+            got += self.pulses[j]
+            j += 1
+        if j < len(self.pulses) and got < span:         # (the old pulse it ended in: its rest)
+            self.pulses[j] -= span - got
+        rest = span - sum(new)
+        self.pulses[at:j] = new + ([rest] if rest > 0 else [])
+        self.pos = at + len(new) + (1 if rest > 0 else 0)
+        self.left = self.pulses[self.pos] if self.pos < len(self.pulses) else 0
+        self.rec = None
+
+    def at_end(self):
+        return self.pos >= len(self.pulses)
+
+
+class SaveTape:
+    """A tape the KERNAL's own routines write and read (the save tape): its files in order and
+    where the tape is (before which file).  Recording over a file must not change its length -
+    on a real tape it would run into the next one."""
+
+    def __init__(self):
+        self.files = []          # [(name, start address, data)]
+        self.pos = 0
+
+    def seek(self, name):
+        for i, f in enumerate(self.files):
+            if f[0] == name:
+                self.pos = i
+                return True
+        raise KeyError(name)
+
+
 class C64:
     KERNAL = {0xFFBA: "SETLFS", 0xFFBD: "SETNAM", 0xFFC0: "OPEN", 0xFFC3: "CLOSE", 0xFFC6: "CHKIN",
               0xFFC9: "CHKOUT", 0xFFCC: "CLRCHN", 0xFFCF: "CHRIN", 0xFFD2: "CHROUT", 0xFFD5: "LOAD",
@@ -48,7 +154,7 @@ class C64:
 
     # the KERNAL calls that go through a vector in RAM: the vector, and the ROM routine behind it
     VECTORS = {"OPEN": (0x031A, 0xF34A), "LOAD": (0x0330, 0xF4A5), "SAVE": (0x0332, 0xF5ED)}
-    CORE = {0xF34A: "OPEN", 0xF4A5: "LOAD", 0xF5ED: "SAVE"}
+    CORE = {0xF34A: "OPEN", 0xF4A5: "LOAD", 0xF5ED: "SAVE", 0xFDDD: "TIMER"}
 
     def __init__(self, disk_dir, seed=1):
         # a real C64 switches on with whatever its RAM happens to hold: random here, so the game
@@ -89,6 +195,43 @@ class C64:
         self.ef_ctrl = 4
         self.ef_ram = bytearray(256)
         self.ops = self._build()
+        self.tape = None            # a Datasette: the game tape (the turbo loader's)
+        self.savetape = None        # a SaveTape: what the KERNAL's tape routines read and write
+        self.cia_cnt = 0xFFFF       # CIA 1 timer A (emulated only while a tape is in)
+        self.cia_latch = 0xFFFF
+        self.cia_run = False
+        self.cia_one = False
+        self.cia_icr = 0
+        self.cia_mask = 0
+        self.cia_bcnt = 0xFFFF      # timer B
+        self.cia_blatch = 0xFFFF
+        self.cia_brun = False
+        self.cia_bone = False
+        self.clock = 0
+        self.krom = None            # a real KERNAL ROM (attach_kernal): its tape routines run
+
+    def attach_kernal(self, rom):
+        """A real KERNAL ROM at $E000 (tests only: the ROM is the user's, never the studio's).  Its
+        interrupts run, and LOAD and SAVE on the tape (device 1) are its own code; everything else
+        keeps the emulator's shortcuts.  Start it with kernal_init()."""
+        self.krom = bytes(rom)
+
+    def kernal_init(self):
+        """What the KERNAL's start does that the tape needs: the I/O chips, the vectors, the screen."""
+        for a in (0xFDA3, 0xFD15, 0xFF5B):              # IOINIT, RESTOR, CINT
+            self.p |= I
+            self.sys(a, 5_000_000)
+        self.ram[0x02A6] = 1                            # (PAL)
+        self.ram[0xCC] = 1                              # (no cursor blinking)
+        self.ram[0xB2], self.ram[0xB3] = 0x3C, 0x03
+        self.ram[0x9D] = 0
+
+    def irq(self):
+        self.push(self.pc >> 8)
+        self.push(self.pc & 0xFF)
+        self.push((self.p & ~B) | U)
+        self.p |= I
+        self.pc = self.read(0xFFFE) | self.read(0xFFFF) << 8
 
     def attach_easyflash(self, flash):
         """Plug in an EasyFlash (flash: 64 x 16K).  boot_easyflash() starts it."""
@@ -150,6 +293,23 @@ class C64:
         r[1] = cmd & 0x7F
 
     def read(self, a):
+        if a >= 0xE000 and self.krom is not None and self.ram[1] & 2:
+            return self.krom[a - 0xE000]
+        if a == 1 and self.tape is not None:        # bit 4: a datasette's key down (0)
+            return (self.ram[1] & ~0x10) | (0 if self.tape.play else 0x10)
+        if (self.tape is not None or self.krom) and 0xDC04 <= a <= 0xDC0D and (self.ram[1] & 3) and (self.ram[1] & 4):
+            if a == 0xDC06:
+                return self.cia_bcnt & 0xFF
+            if a == 0xDC07:
+                return self.cia_bcnt >> 8
+            if a == 0xDC0D:
+                v = self.cia_icr
+                self.cia_icr = 0
+                return v | (0x80 if v else 0)
+            if a == 0xDC04:
+                return self.cia_cnt & 0xFF
+            if a == 0xDC05:
+                return self.cia_cnt >> 8
         if self.ef is not None and 0x8000 <= a < 0xC000 and self.ef_ctrl in (6, 7):
             if a < 0xA000:
                 if self.ram[1] & 3 == 3:
@@ -178,6 +338,16 @@ class C64:
         return self.ram[a]
 
     def write(self, a, v):
+        if a == 1 and self.tape is not None:
+            t = self.tape
+            old = self.ram[1]
+            if t.record:
+                if (old & 0x20) and not (v & 0x20):
+                    t.rec_start(self.clock)             # the motor on: recording begins
+                elif not (old & 0x20) and (v & 0x20):
+                    t.rec_stop(self.clock)              # off: the new pulses go onto the tape
+                if t.rec is not None and (v & 8) and not (old & 8):
+                    t.rec_edge_at(self.clock)           # the write line up: a pulse begins
         if self.ef is not None and 0xDE00 <= a <= 0xDFFF and (self.ram[1] & 3) and (self.ram[1] & 4):
             if a >= 0xDF00:
                 self.ef_ram[a - 0xDF00] = v
@@ -196,9 +366,70 @@ class C64:
             if 0xD800 <= a <= 0xDBFF:
                 self.color[a - 0xD800] = v & 15
                 return
+            if (self.tape is not None or self.krom) and a in (0xDC04, 0xDC05, 0xDC06, 0xDC07, 0xDC0D, 0xDC0E, 0xDC0F):
+                if a == 0xDC04:
+                    self.cia_latch = (self.cia_latch & 0xFF00) | v
+                elif a == 0xDC05:
+                    self.cia_latch = (self.cia_latch & 0xFF) | v << 8
+                    if not self.cia_run:
+                        self.cia_cnt = self.cia_latch
+                elif a == 0xDC06:
+                    self.cia_blatch = (self.cia_blatch & 0xFF00) | v
+                elif a == 0xDC07:
+                    self.cia_blatch = (self.cia_blatch & 0xFF) | v << 8
+                    if not self.cia_brun:
+                        self.cia_bcnt = self.cia_blatch
+                elif a == 0xDC0D:
+                    if v & 0x80:
+                        self.cia_mask |= v & 0x1F
+                    else:
+                        self.cia_mask &= ~v & 0x1F
+                elif a == 0xDC0E:
+                    if v & 0x10:
+                        self.cia_cnt = self.cia_latch
+                    self.cia_run = bool(v & 1)
+                    self.cia_one = bool(v & 8)
+                else:
+                    if v & 0x10:
+                        self.cia_bcnt = self.cia_blatch
+                    self.cia_brun = bool(v & 1)
+                    self.cia_bone = bool(v & 8)
             self.io[a & 0x0FFF] = v
             return
         self.ram[a] = v
+
+    def tick(self, c):
+        """c cycles gone by: CIA 1's timers, and the datasette if its motor runs."""
+        self.clock += c
+        if self.cia_brun:
+            self.cia_bcnt -= c
+            if self.cia_bcnt < 0:
+                self.cia_icr |= 2
+                if self.cia_bone:
+                    self.cia_brun = False
+                    self.cia_bcnt = self.cia_blatch
+                else:
+                    self.cia_bcnt += self.cia_blatch + 1
+        if self.cia_run:
+            self.cia_cnt -= c
+            if self.cia_cnt < 0:
+                self.cia_icr |= 1
+                if self.cia_one:
+                    self.cia_run = False
+                    self.cia_cnt = self.cia_latch
+                else:
+                    self.cia_cnt += self.cia_latch + 1
+        t = self.tape
+        if t is None or t.record:
+            return
+        if t.play and not (self.ram[1] & 0x20) and t.pos < len(t.pulses):
+            t.left -= c
+            while t.left <= 0:
+                self.cia_icr |= 0x10            # FLAG: the read line's falling edge
+                t.pos += 1
+                if t.pos >= len(t.pulses):
+                    break
+                t.left += t.pulses[t.pos]
 
     def rw(self, a):
         return self.read(a) | self.read((a + 1) & 0xFFFF) << 8
@@ -239,13 +470,14 @@ class C64:
         self.ram[0x400:0x800] = bytes([32]) * 0x400
         self.ram[0x288] = 0x04
         self.ram[0x314:0x31A] = bytes([0x31, 0xEA, 0x66, 0xFE, 0x47, 0xFE])
+        self.ram[0xB2], self.ram[0xB3] = 0x3C, 0x03         # (the cassette buffer)
         for a, v in self.VECTORS.values():                  # OPEN, LOAD and SAVE's vectors
             self.ram[a], self.ram[a + 1] = v & 0xFF, v >> 8
         self.ram[0xBA] = device
 
-    def boot(self, prg="GAME"):
+    def boot(self, prg="GAME", device=8):
         """Load the program like LOAD"GAME",8 and RUN (finds the SYS address in the BASIC line)."""
-        self.kernal_ram(8)
+        self.kernal_ram(device)
         path = os.path.join(self.disk, prg)
         start, end = self.load_prg(path)
         line = bytes(self.ram[start:start + 40])
@@ -302,6 +534,8 @@ class C64:
             ptr = self.x | self.y << 8
             self.name = bytes(self.ram[ptr:ptr + self.a])
             self.ram[0xB7], self.ram[0xBB], self.ram[0xBC] = self.a, self.x, self.y
+        elif name in ("LOAD", "SAVE") and self.lfs[1] == 1:
+            self._tape_kernal(name)
         elif name == "LOAD":
             fn = self._fname()
             path = self._find(fn)
@@ -409,8 +643,78 @@ class C64:
         hi = self.pull()
         self.pc = ((hi << 8) | lo) + 1
 
+    def _tape_kernal(self, name):
+        """The KERNAL's own tape LOAD and SAVE (device 1): the save tape, a file at a time.  Like
+        the real routines they use the cassette buffer ($033C-$03FB: the header) and zero page
+        for their work, and leave them changed."""
+        t = self.savetape
+        if t is None:
+            raise RuntimeError("the KERNAL's tape routines were used, but no save tape is in")
+        fn = self.name.decode("latin1")
+        r = self.ram
+        if name == "LOAD":
+            hit = None
+            for i in range(t.pos, len(t.files)):     # (the KERNAL compares as many letters as asked
+                if not fn or t.files[i][0].ljust(16).startswith(fn):   # for: a name it begins)
+                    hit = i
+                    break
+            if hit is None:
+                t.pos = len(t.files)
+                self.a = 4
+                self.p |= C
+                self.log.append("TAPE LOAD %s: not found" % fn)
+            else:
+                nm, start, data = t.files[hit]
+                addr = start if self.lfs[2] else (self.x | self.y << 8)
+                self.ram[addr:addr + len(data)] = data
+                end = addr + len(data)
+                self.x, self.y = end & 0xFF, end >> 8
+                t.pos = hit + 1
+                self.p &= ~C
+                self.log.append("TAPE LOAD %s -> $%04X-$%04X" % (fn, addr, end))
+                self._tape_header(3, start, start + len(data), nm)
+        else:
+            zp = self.a
+            start = r[zp] | r[zp + 1] << 8
+            end = self.x | self.y << 8
+            data = bytes(r[start:end])
+            if t.pos < len(t.files):
+                onm, _, od = t.files[t.pos]
+                if onm != fn or len(od) != len(data):
+                    raise RuntimeError("recording %s (%d bytes) over %s (%d bytes): the tape would be spoilt"
+                                       % (fn, len(data), onm, len(od)))
+                t.files[t.pos] = (fn, start, data)
+            else:
+                t.files.append((fn, start, data))
+            t.pos += 1
+            self.p &= ~C
+            self.log.append("TAPE SAVE %s $%04X-$%04X" % (fn, start, end))
+            self._tape_header(3, start, end, fn)
+
+    def _tape_header(self, kind, start, end, fn):
+        hdr = bytes([kind, start & 255, start >> 8, end & 255, end >> 8]) + fn.encode("latin1")[:16].ljust(16)
+        buf = self.ram[0xB2] | self.ram[0xB3] << 8       # (the cassette buffer: where TAPE1 points)
+        if buf < 0x0200:
+            raise RuntimeError("the KERNAL's tape buffer pointer ($B2) is below $0200")
+        self.ram[buf:buf + 192] = hdr.ljust(192, b" ")
+        for z in (0x92, 0x96, 0x9B, 0x9C, 0x9E, 0x9F, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xAB,
+                  0xB0, 0xB1, 0xB4, 0xB5, 0xB6, 0xBD, 0xBE, 0xBF, 0xC0):
+            self.ram[z] = self.rng.randrange(256)
+
+    def _rom_does(self, name):
+        """A real KERNAL attached: its own tape LOAD and SAVE run (and its timer set-up)."""
+        return self.krom is not None and (name == "TIMER" or (name in ("LOAD", "SAVE") and self.ram[0xBA] == 1))
+
     def core(self, name):
         r = self.ram
+        if name == "TIMER":                     # $FDDD: timer A for the 60 Hz interrupt, running
+            self.cia_latch = 0x4025 if r[0x02A6] else 0x4295
+            self.cia_cnt = self.cia_latch
+            self.cia_run, self.cia_one = True, False
+            lo = self.pull()
+            hi = self.pull()
+            self.pc = ((hi << 8) | lo) + 1
+            return
         self.lfs = (r[0xB8], r[0xBA], r[0xB9])
         p = r[0xBB] | r[0xBC] << 8
         self.name = bytes(r[p:p + r[0xB7]])
@@ -510,11 +814,12 @@ class C64:
                 if pc >= 0xFF00:
                     if pc == 0xFFFF:
                         return "halt"
-                    if pc in self.KERNAL and self.ram[1] & 2:   # (only while the KERNAL ROM is in)
-                        self.kernal(self.KERNAL[pc])
+                    if pc in self.KERNAL and self.ram[1] & 2 and not self._rom_does(self.KERNAL[pc]):
+                        self.kernal(self.KERNAL[pc])        # (only while the KERNAL ROM is in)
                         n += 1
                         continue
-                elif 0xF34A <= pc <= 0xF5ED and pc in self.CORE and self.ram[1] & 2:  # the routines behind the vectors:
+                elif 0xF34A <= pc <= 0xFDDD and pc in self.CORE and self.ram[1] & 2 \
+                        and not self._rom_does(self.CORE[pc]):        # the routines behind the vectors:
                     self.core(self.CORE[pc])               # their arguments in zero page
                     n += 1
                     continue
@@ -522,6 +827,10 @@ class C64:
                 self.pc = (pc + 1) & 0xFFFF
                 ops[op]()
                 n += 1
+                if self.tape is not None or self.krom:
+                    self.tick(CYCLES[op])
+                    if self.krom and not (self.p & I) and (self.cia_icr & self.cia_mask):
+                        self.irq()
         except WaitKey:
             # GETIN was called with no key: go back to the JSR so it is retried
             self.pc = (self.pull() | self.pull() << 8) + 1 - 3
